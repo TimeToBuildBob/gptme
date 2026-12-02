@@ -721,13 +721,13 @@ def _mcp_patch_is_inherit_default(mcp: MCPConfig | None) -> bool:
     """Whether a PATCH mcp block leaves the user/project MCP config in effect.
 
     A conversation without a stored ``[mcp]`` inherits (#5467). A block that
-    declares ``enabled`` is an explicit choice, so ``enabled=false`` disables
-    inherited MCP (#5490). A block that declares nothing to override must not
-    end that inheritance.
+    declares ``enabled`` or ``auto_start`` is an explicit choice, so
+    ``enabled=false`` disables inherited MCP (#5490). A block that declares
+    nothing to override must not end that inheritance.
     """
     if mcp is None:
         return True
-    return not mcp.enabled_declared and not mcp.auto_start and not mcp.servers
+    return not mcp.enabled_declared and not mcp.auto_start_declared and not mcp.servers
 
 
 def _global_mcp_servers(workspace: Path | None) -> dict[str, MCPServerConfig]:

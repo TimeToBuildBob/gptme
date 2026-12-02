@@ -26,10 +26,10 @@ export const chatConfigToFormValues = (config: ChatConfig | null | undefined): F
     env: config?.env ? Object.entries(config.env).map(([key, value]) => ({ key, value })) : [],
   },
   mcp: {
-    // Without its own [mcp] a conversation runs the user/project config, so the
-    // switches show that. Inherited servers are listed separately, read-only.
-    enabled: (config?.mcp ?? config?.inherited_mcp)?.enabled ?? false,
-    auto_start: (config?.mcp ?? config?.inherited_mcp)?.auto_start ?? false,
+    // A stored [mcp] may only declare one switch, so fall back per field: the
+    // effective value comes from the user/project config it inherits.
+    enabled: config?.mcp?.enabled ?? config?.inherited_mcp?.enabled ?? false,
+    auto_start: config?.mcp?.auto_start ?? config?.inherited_mcp?.auto_start ?? false,
     servers:
       config?.mcp?.servers?.map((server) => ({
         ...server,
@@ -137,10 +137,11 @@ export const formValuesToChatConfig = (
     values.mcp.enabled === defaults.enabled &&
     values.mcp.auto_start === defaults.auto_start &&
     !values.mcp.servers?.length;
+  // inherited_mcp is read-only; the server derives it on every response.
+  delete result.inherited_mcp;
   if (inheritingMcp) {
     delete (result as Partial<ChatConfig>).mcp;
   } else {
-    delete result.inherited_mcp;
     result.mcp = {
       enabled: values.mcp.enabled,
       auto_start: values.mcp.auto_start,
@@ -233,9 +234,16 @@ export const useConversationSettings = (conversationId: string) => {
       // Another workspace can bring another project config, so the inherited
       // MCP state shown in the form must be read again.
       let savedConfig = newConfig;
-      if (newConfig.inherited_mcp && originalConfig.chat.workspace !== newConfig.chat.workspace) {
+      let workspaceNote = '';
+      const workspaceChanged = originalConfig.chat.workspace !== newConfig.chat.workspace;
+      if (originalConfig.inherited_mcp && workspaceChanged) {
         try {
           savedConfig = await api.getChatConfig(conversationId);
+          if (savedConfig.chat.workspace !== newConfig.chat.workspace) {
+            workspaceNote = `Server resolved the workspace to ${
+              savedConfig.chat.workspace || 'none'
+            }.`;
+          }
         } catch (error) {
           // The save itself succeeded; only the inherited state stays stale.
           console.warn('Failed to reload chat config:', error);
@@ -260,7 +268,11 @@ export const useConversationSettings = (conversationId: string) => {
       // Replace instead of merging: a merge keeps keys the saved config dropped
       // (such as inherited_mcp) and does not reset the form.
       conversations$.get(conversationId)?.chatConfig.set(savedConfig);
-      toast.success('Settings updated successfully!');
+      if (workspaceNote) {
+        toast.warning(`Settings updated. ${workspaceNote}`);
+      } else {
+        toast.success('Settings updated successfully!');
+      }
     } catch (error) {
       console.error('Failed to update chat config:', error);
       const errorMessage = error instanceof Error ? error.message : 'Unknown error';

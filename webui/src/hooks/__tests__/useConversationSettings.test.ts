@@ -357,7 +357,8 @@ describe('conversation settings round trip', () => {
       const config = formValuesToChatConfig(formSchema.parse(values), original);
 
       expect(config).not.toHaveProperty('mcp');
-      expect(config.inherited_mcp).toEqual(original.inherited_mcp);
+      // Read-only: the server derives it on every response.
+      expect(config).not.toHaveProperty('inherited_mcp');
     });
 
     it('sends an explicit disable when the switch is turned off', () => {

@@ -10,7 +10,7 @@ jest.mock('@/contexts/ApiContext', () => ({
 }));
 
 jest.mock('sonner', () => ({
-  toast: { success: jest.fn(), error: jest.fn() },
+  toast: { success: jest.fn(), warning: jest.fn(), error: jest.fn() },
 }));
 
 const makeConfig = (): ChatConfig => ({

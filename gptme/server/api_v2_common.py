@@ -11,7 +11,7 @@ import flask
 from typing_extensions import NotRequired
 
 from ..config import ChatConfig, Config, get_project_config, load_user_config
-from ..config.models import MCP_SECRET_KEY_RE
+from ..config.models import MCP_SECRET_KEY_RE, MCPConfig
 from ..message import Message
 from ..util.conversation_ids import conversation_id_error
 from ..util.uri import URI, is_uri
@@ -59,7 +59,7 @@ def _redact_conversation_config(config: dict) -> dict:
 
 
 def _inherited_mcp(workspace: Path | None) -> dict | None:
-    """Effective user/project MCP state for a conversation without its own.
+    """User/project MCP state that applies to a conversation without its own.
 
     Only names and switches are returned: clients show this read-only, so no
     command, env or header value needs to leave the server. ``None`` means the
@@ -77,17 +77,35 @@ def _inherited_mcp(workspace: Path | None) -> dict | None:
     }
 
 
+def _effective_mcp(chat_config: ChatConfig) -> MCPConfig | None:
+    """The config a conversation actually runs, or ``None`` if unreadable."""
+    try:
+        return Config(
+            user=load_user_config(),
+            project=get_project_config(chat_config.workspace),
+            chat=chat_config,
+        ).mcp
+    except (OSError, ValueError) as error:
+        logger.warning("Could not load effective MCP config: %s", error)
+        return None
+
+
 def _conversation_config_response(chat_config: ChatConfig) -> dict:
     """Serialize a conversation config for API responses and events.
 
-    Secrets are redacted. A conversation without a stored ``[mcp]`` follows the
-    user/project config, so ``inherited_mcp`` reports what that resolves to.
+    Secrets are redacted. ``inherited_mcp`` reports the user/project servers that
+    still apply: the conversation has no ``[mcp]`` of its own, or its block only
+    overrides switches and carries no servers. It is omitted when MCP is off, so
+    clients never list servers that do not run.
     """
     config = _redact_conversation_config(chat_config.to_dict())
-    if chat_config.mcp is None:
-        inherited = _inherited_mcp(chat_config.workspace)
-        if inherited is not None:
-            config["inherited_mcp"] = inherited
+    stored = chat_config.mcp
+    if stored is None or not stored.servers:
+        effective = _effective_mcp(chat_config)
+        if effective is not None and effective.enabled:
+            inherited = _inherited_mcp(chat_config.workspace)
+            if inherited is not None:
+                config["inherited_mcp"] = inherited
     return config
 
 

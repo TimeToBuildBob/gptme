@@ -6603,6 +6603,38 @@ def test_v2_conversation_config_patch_switch_override_keeps_inherited_servers(
     assert merged.mcp.auto_start is False
     assert {server.name for server in merged.mcp.servers} == {"search", "remote"}
 
+    # The stored block carries no servers, so the response still names the
+    # inherited ones the form has to show read-only.
+    inherited = response.get_json()["config"]["inherited_mcp"]
+    assert {server["name"] for server in inherited["servers"]} == {"search", "remote"}
+
+
+def test_v2_conversation_config_patch_declared_auto_start_is_an_override(
+    client: FlaskClient, mcp_conv_config_file
+):
+    """A block that declares only auto_start is an explicit choice, not the form default.
+
+    The inherit guard must read ``auto_start_declared`` like ``enabled_declared``;
+    otherwise an explicit ``auto_start=false`` is silently dropped as the untouched
+    form default.
+    """
+    from gptme.config import Config
+    from gptme.dirs import get_logs_dir
+
+    conversation_id = create_conversation(client)["conversation_id"]
+    url = f"/api/v2/conversations/{conversation_id}/config"
+    logdir = get_logs_dir() / conversation_id
+
+    response = client.patch(url, json={"mcp": {"auto_start": False}})
+    assert response.status_code == 200, response.get_json()
+
+    stored = ChatConfig.from_logdir(logdir)
+    assert stored.mcp is not None
+    assert stored.mcp.auto_start is False
+    assert stored.mcp.auto_start_declared is True
+    # Only auto_start was declared: the inherited `enabled` still applies.
+    assert Config.from_logdir(logdir).mcp.enabled is True
+
 
 def test_v2_conversation_config_reports_inherited_mcp(
     client: FlaskClient, mcp_conv_config_file

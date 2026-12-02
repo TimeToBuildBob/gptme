@@ -94,8 +94,8 @@ export const McpConfiguration = ({
       {inherited && (
         <div className="space-y-2 rounded-lg border p-3 text-sm" data-testid="inherited-mcp">
           <p className="text-muted-foreground">
-            Following the global and project MCP settings. Changing a setting here overrides them
-            for this conversation.
+            Servers from the global and project MCP settings also run in this conversation. Changing
+            a switch here overrides it for this conversation.
           </p>
           {inherited.servers.length > 0 && (
             <ul className="list-inside list-disc" aria-label="Inherited MCP servers">
