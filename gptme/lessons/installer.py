@@ -337,18 +337,27 @@ def _copy_skill_md_link(tmp: Path, source_dir: Path, skill_md: Path) -> bool:
     return True
 
 
-def _staged_metadata_path(path: Path, dest: Path, staged: Path) -> Path:
-    """Resolve metadata links against the future tree without publishing it."""
+def _staged_metadata_path(
+    path: Path, dest: Path, staged: Path, *, stay_inside: bool = False
+) -> Path:
+    """Resolve links against the future tree, optionally forbidding any exit."""
     # Walk components rather than normalizing '..' before symlink traversal.
-    pending = list(path.absolute().parts[1:])
-    current = Path(path.anchor)
-    links = 0
+    relative = path.relative_to(dest) if stay_inside else None
     dest = dest.parent.resolve() / dest.name
+    pending = (
+        list(relative.parts)
+        if relative is not None
+        else list(path.absolute().parts[1:])
+    )
+    current = dest if stay_inside else Path(path.anchor)
+    links = 0
     while pending:
         part = pending.pop(0)
         if part in ("", "."):
             continue
         if part == "..":
+            if stay_inside and current == dest:
+                raise OSError("Skill link leaves the installed skill")
             current = current.parent
             continue
         current /= part
@@ -367,12 +376,21 @@ def _staged_metadata_path(path: Path, dest: Path, staged: Path) -> Path:
             if os.altsep:
                 target = target.replace(os.altsep, os.sep)
             target_path = Path(target)
-            current = (
-                Path(target_path.anchor)
-                if target_path.is_absolute()
-                else current.parent
-            )
-            pending = target[len(target_path.anchor) :].split(os.sep) + pending
+            if stay_inside and target_path.is_absolute():
+                # Strip only the trusted install prefix. Walk the rest without
+                # normalizing '..', and never consult sibling/host paths.
+                if not target_path.is_relative_to(dest):
+                    raise OSError("Skill link leaves the installed skill")
+                target = target[len(str(dest)) :].lstrip(os.sep)
+                current = dest
+            else:
+                current = (
+                    Path(target_path.anchor)
+                    if target_path.is_absolute()
+                    else current.parent
+                )
+                target = target[len(target_path.anchor) :]
+            pending = target.split(os.sep) + pending
         elif pending and not physical.is_dir():
             raise OSError(
                 f"Skill metadata path component is not a directory: {current}"
@@ -395,7 +413,9 @@ def _drop_escaping_links(staged: Path, dest: Path) -> None:
                 continue
             relative = entry.relative_to(staged)
             try:
-                resolved = _staged_metadata_path(dest / relative, dest, staged)
+                resolved = _staged_metadata_path(
+                    dest / relative, dest, staged, stay_inside=True
+                )
             except OSError:
                 # A loop or a path through a missing component: unusable anyway.
                 escaping.append(entry)
@@ -404,7 +424,7 @@ def _drop_escaping_links(staged: Path, dest: Path) -> None:
                 escaping.append(entry)
     for entry in escaping:
         logger.warning(
-            f"Dropping link that leaves the skill: {entry.relative_to(staged)}"
+            "Dropping link that leaves the skill: %r", str(entry.relative_to(staged))
         )
         entry.unlink()
 

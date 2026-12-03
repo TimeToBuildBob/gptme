@@ -502,6 +502,58 @@ def test_links_are_judged_at_their_installed_location(tmp_path: Path) -> None:
 
 
 @pytest.mark.usefixtures("requires_symlinks")
+@pytest.mark.parametrize("sibling_kind", ["missing", "directory", "symlink"])
+def test_fetched_links_cannot_leave_and_reenter_skill(
+    tmp_path: Path, sibling_kind: str
+) -> None:
+    skills_dir = installer.get_skills_dir()
+    skills_dir.mkdir(parents=True)
+    if sibling_kind == "directory":
+        (skills_dir / "helper").mkdir()
+    elif sibling_kind == "symlink":
+        other = tmp_path / "other"
+        other.mkdir()
+        (skills_dir / "helper").symlink_to(other, target_is_directory=True)
+    repo = make_repo(
+        tmp_path / "repo",
+        {"SKILL.md": skill_md("bar")},
+        {
+            "sibling.md": "../helper/../bar/SKILL.md",
+            "parent.md": "../bar/SKILL.md",
+            "absolute.md": str(skills_dir / "helper/../bar/SKILL.md"),
+            "chain.md": "sibling.md",
+            "internal.md": "SKILL.md",
+            "absolute-internal.md": str(skills_dir / "bar/SKILL.md"),
+        },
+    )
+    ok, msg = installer.install_skill(repo.as_uri())
+    assert ok, msg
+    installed = skills_dir / "bar"
+    for name in ("sibling.md", "parent.md", "absolute.md", "chain.md"):
+        assert not os.path.lexists(installed / name), name
+    for name in ("internal.md", "absolute-internal.md"):
+        assert (installed / name).read_text() == skill_md("bar")
+
+
+@pytest.mark.usefixtures("requires_symlinks")
+def test_dropped_link_warning_escapes_control_characters(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    if os.name == "nt":
+        pytest.skip("Windows filenames cannot contain control characters")
+    name = "forged\n\x1b[2J.md"
+    repo = make_repo(
+        tmp_path / "repo", {"SKILL.md": skill_md("bar")}, {name: "../outside.md"}
+    )
+    ok, msg = installer.install_skill(repo.as_uri())
+    assert ok, msg
+    warning = next(r.message for r in caplog.records if "Dropping link" in r.message)
+    assert repr(name) in warning
+    assert "\n" not in warning
+    assert "\x1b" not in warning
+
+
+@pytest.mark.usefixtures("requires_symlinks")
 def test_local_install_keeps_links_out_of_the_skill(tmp_path: Path) -> None:
     shared = tmp_path / "shared.md"
     shared.write_text("mine\n")
