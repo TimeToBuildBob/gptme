@@ -536,6 +536,25 @@ def test_fetched_links_cannot_leave_and_reenter_skill(
 
 
 @pytest.mark.usefixtures("requires_symlinks")
+def test_absolute_link_with_redundant_separators_cannot_escape(tmp_path: Path) -> None:
+    skills_dir = installer.get_skills_dir()
+    # The extra separator must not shift the install-prefix removal by a byte.
+    target = str(skills_dir / "bar/../outside.md").replace(
+        f"{os.sep}skills{os.sep}", f"{os.sep}{os.sep}skills{os.sep}"
+    )
+    skills_dir.mkdir(parents=True)
+    (skills_dir / "outside.md").write_text("host text")
+    repo = make_repo(
+        tmp_path / "repo",
+        {"SKILL.md": skill_md("bar"), "r/placeholder": "", "outside.md": "local"},
+        {"escape.md": target},
+    )
+    ok, msg = installer.install_skill(repo.as_uri())
+    assert ok, msg
+    assert not os.path.lexists(skills_dir / "bar/escape.md")
+
+
+@pytest.mark.usefixtures("requires_symlinks")
 def test_dropped_link_warning_escapes_control_characters(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:

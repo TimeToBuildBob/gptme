@@ -381,7 +381,10 @@ def _staged_metadata_path(
                 # normalizing '..', and never consult sibling/host paths.
                 if not target_path.is_relative_to(dest):
                     raise OSError("Skill link leaves the installed skill")
-                target = target[len(str(dest)) :].lstrip(os.sep)
+                directory_suffix = (
+                    os.sep if target.endswith((os.sep, os.sep + ".")) else ""
+                )
+                target = str(target_path.relative_to(dest)) + directory_suffix
                 current = dest
             else:
                 current = (
