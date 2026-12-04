@@ -544,6 +544,20 @@ def truncate_tool_description(
     return description[:limit]
 
 
+def xml_escaped_prefix(text: str, limit: int) -> str:
+    """Longest prefix of ``text`` whose XML-escaped form is at most ``limit`` chars.
+
+    Cutting the raw text (rather than the escaped text) never leaves a partial
+    entity such as ``&am`` behind.
+    """
+    used = 0
+    for i, ch in enumerate(text):
+        used += len(xml_escape(ch))
+        if used > limit:
+            return text[:i]
+    return text
+
+
 def truncate_tool_description_xml(
     description: str,
     tool_name: str = "",

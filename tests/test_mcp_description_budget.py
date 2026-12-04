@@ -203,3 +203,47 @@ def test_enum_at_exact_json_budget_keeps_every_choice() -> None:
         [Parameter(name="mode", type="string", enum=values)]
     )
     assert schema["properties"]["mode"]["enum"] == values
+
+
+@pytest.mark.parametrize("char", ["<", "&", ">"])
+def test_server_description_budget_counts_xml_rendered_size(char: str) -> None:
+    """Escape-heavy descriptions must stay within budget once rendered as XML.
+
+    A raw ``len()`` check cannot catch this: ``<`` renders as ``&lt;`` (4x) and
+    ``&`` as ``&amp;`` (5x), so the prompt could carry several times the budget.
+    """
+    tools = [
+        Tool(
+            name=f"tool{i}",
+            description=char * 16000,
+            inputSchema={"type": "object", "properties": {}},
+        )
+        for i in range(20)
+    ]
+
+    specs = _build(tools)
+
+    rendered = [spec._get_tool_prompt_xml(False, "xml") for spec in specs]
+    # A tool whose share of the budget is spent renders no <description> at all.
+    descriptions = [
+        r.split("<description>", 1)[1].split("</description>", 1)[0]
+        for r in rendered
+        if "<description>" in r
+    ]
+    assert descriptions
+    assert sum(len(d) for d in descriptions) <= SERVER_DESCRIPTION_BUDGET
+    assert all(len(d) <= TOOL_DESCRIPTION_LIMIT for d in descriptions)
+    # Truncation cuts raw text, so no partial entity (e.g. "&am") is left over.
+    for d in descriptions:
+        assert d.count("&") == d.count(";")
+    # The budget is used up rather than undercounted.
+    assert sum(len(d) for d in descriptions) > SERVER_DESCRIPTION_BUDGET - 8
+
+
+def test_server_description_budget_unchanged_for_plain_text_in_xml() -> None:
+    specs = _build(
+        [
+            Tool(name="a", inputSchema={"type": "object"}, description="plain text"),
+        ]
+    )
+    assert specs[0].desc == "[big] plain text"

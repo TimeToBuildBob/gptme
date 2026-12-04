@@ -6,6 +6,7 @@ import json
 import os
 from logging import getLogger
 from typing import TYPE_CHECKING, Literal, cast
+from xml.sax.saxutils import escape as xml_escape
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
@@ -31,6 +32,7 @@ from .base import (
     ToolUse,
     bounded_parameter_enum,
     truncate_parameter_description,
+    xml_escaped_prefix,
 )
 
 # ConfirmFunc type removed - confirmation now uses hook system
@@ -46,17 +48,26 @@ _DEFAULT_MCP_MAX_OUTPUT_CHARS = 100_000  # about 25k tokens
 
 
 def _cap_server_tool_descriptions(specs: list[ToolSpec]) -> list[ToolSpec]:
-    """Apply one combined description budget across a server's tools."""
+    """Apply one combined description budget across a server's tools.
+
+    The budget counts the XML-escaped size of each description, the largest
+    form any prompt format renders.
+    """
     remaining = MAX_MCP_SERVER_DESCRIPTION_LENGTH
     bounded: list[ToolSpec] = []
     clipped = False
     for spec in specs:
         description = spec.desc
         limit = min(MAX_TOOL_DESCRIPTION_LENGTH, remaining)
-        if len(description) > limit:
-            description = description[:limit]
+        # Budget the XML-escaped size: that is what the XML prompt format
+        # renders (`<` -> `&lt;`, `&` -> `&amp;`), so raw length alone would
+        # let an escape-heavy description exceed the bound several times over.
+        rendered = len(xml_escape(description))
+        if rendered > limit:
+            description = xml_escaped_prefix(description, limit)
+            rendered = len(xml_escape(description))
             clipped = True
-        remaining -= len(description)
+        remaining -= rendered
         bounded.append(dataclasses.replace(spec, desc=description))
     if clipped:
         logger.warning(
