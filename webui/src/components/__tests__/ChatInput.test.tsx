@@ -355,9 +355,15 @@ describe('ChatInput', () => {
       await waitFor(() => expect(text).toBe(''));
     });
 
-    it.each([true, false])(
-      'preserves a controlled identical retype when steer resolves %s',
-      async (accepted) => {
+    it.each([
+      [true, 'rendered'],
+      [false, 'rendered'],
+
+      [true, 'parent'],
+      [false, 'parent'],
+    ])(
+      'preserves a controlled identical retype when steer resolves %s (%s)',
+      async (accepted, editMode) => {
         mockConversation$.isGenerating.set(true);
         let settle!: (accepted: boolean) => void;
         const onSteer = jest.fn(() => new Promise<boolean>((resolve) => (settle = resolve)));
@@ -377,11 +383,18 @@ describe('ChatInput', () => {
         );
         const { rerender } = render(composer());
         fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
-        fireEvent.change(screen.getByRole('textbox'), { target: { value: 'different' } });
-        rerender(composer());
-        fireEvent.change(screen.getByRole('textbox'), { target: { value: 'original' } });
-        rerender(composer());
-        await act(async () => settle(accepted));
+        if (editMode === 'parent') {
+          text = 'different';
+          rerender(composer());
+          text = 'original';
+          rerender(composer());
+        } else {
+          fireEvent.change(screen.getByRole('textbox'), { target: { value: 'different' } });
+          rerender(composer());
+          fireEvent.change(screen.getByRole('textbox'), { target: { value: 'original' } });
+          rerender(composer());
+        }
+        await act(async () => settle(accepted as boolean));
         rerender(composer());
         expect(text).toBe('original');
         expect(screen.getByRole('textbox')).toHaveValue('original');
