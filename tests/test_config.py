@@ -4617,3 +4617,31 @@ def test_user_config_path_honors_xdg_config_home(monkeypatch, tmp_path):
     assert _default_config_path() == str(tmp_path / "gptme" / "config.toml")
     monkeypatch.delenv("XDG_CONFIG_HOME")
     assert _default_config_path() == os.path.expanduser("~/.config/gptme/config.toml")
+
+
+@pytest.mark.parametrize("xdg", ["", "   ", "relative/cfg", "~/cfg"])
+def test_user_config_path_not_relative_to_cwd(monkeypatch, tmp_path: Path, xdg):
+    """Empty, padded or relative XDG_CONFIG_HOME must not put config.toml under cwd.
+
+    Same XDG spec rule as credentials.py / dirs.py. A valid absolute override
+    still wins (see test_user_config_path_honors_xdg_config_home).
+    """
+    from gptme.config.user import _default_config_path
+
+    home = tmp_path / "home"
+    home.mkdir()
+    cwd = tmp_path / "project"
+    cwd.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("XDG_CONFIG_HOME", xdg)
+    monkeypatch.chdir(cwd)
+
+    path = Path(_default_config_path())
+    assert path.is_absolute(), f"user config path is relative: {path!r}"
+    assert cwd not in path.resolve().parents
+    stripped = xdg.strip()
+    expanded = Path(stripped).expanduser() if stripped else None
+    if expanded is not None and expanded.is_absolute():
+        assert path == expanded / "gptme" / "config.toml"
+    else:
+        assert path == home / ".config" / "gptme" / "config.toml"
