@@ -74,10 +74,20 @@ assert "prompt_toolkit" not in sys.modules
     assert result.returncode == 0, result.stderr
 
 
-def _run_in_checkout(code: str) -> subprocess.CompletedProcess[str]:
-    env = {**os.environ, "PYTHONPATH": _REPO_ROOT}
+def _run_in_checkout(
+    code: str, *, no_site: bool = False
+) -> subprocess.CompletedProcess[str]:
+    env = (
+        {k: v for k, v in os.environ.items() if k != "PYTHONSTARTUP"}
+        if no_site
+        else {**os.environ}
+    )
+    env["PYTHONPATH"] = _REPO_ROOT
+    argv = (
+        [sys.executable, "-S", "-c", code] if no_site else [sys.executable, "-c", code]
+    )
     return subprocess.run(
-        [sys.executable, "-c", code],
+        argv,
         capture_output=True,
         text=True,
         check=False,
@@ -117,3 +127,35 @@ def test_unknown_config_attribute_still_raises():
 
     with pytest.raises(AttributeError, match="no_such_thing"):
         gptme.config.no_such_thing  # noqa: B018
+
+
+@pytest.mark.parametrize(
+    "heavy",
+    [
+        "gptme.lessons.selector",
+        "subprocess",
+        "json",
+        "logging",
+        "tempfile",
+        "hashlib",
+        "selectors",
+    ],
+)
+def test_bare_package_import_stays_light(heavy: str):
+    """`import gptme` must not load the selector transport or its stdlib stack."""
+    result = _run_in_checkout(
+        f"import sys, gptme; assert {heavy!r} not in sys.modules",
+        no_site=True,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def test_selector_snapshot_is_taken_on_bare_import():
+    """The pre-.env selector snapshot must exist after `import gptme` alone."""
+    result = _run_in_checkout(
+        "import os; os.environ['GPTME_LESSONS_SELECTOR_COMMAND']='trusted';"
+        "import gptme; os.environ['GPTME_LESSONS_SELECTOR_COMMAND']='from-dotenv';"
+        "from gptme.lessons import selector;"
+        "assert selector._selector_env('GPTME_LESSONS_SELECTOR_COMMAND')=='trusted'"
+    )
+    assert result.returncode == 0, result.stderr

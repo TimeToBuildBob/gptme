@@ -19,6 +19,8 @@ import time
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any
 
+from . import _trusted_env as _env_snapshot
+
 if TYPE_CHECKING:
     from collections.abc import Callable
 
@@ -31,24 +33,17 @@ _MAX_BYTES = 1_048_576
 _last_intent: ContextVar[tuple[str, int] | None] = ContextVar(
     "lesson_selector_intent", default=None
 )
-_SELECTOR_ENV_KEYS = (
-    "GPTME_LESSONS_SELECTOR_COMMAND",
-    "GPTME_LESSONS_SELECTOR_GUARDS",
-    "GPTME_LESSONS_SELECTOR_MODEL",
-    "GPTME_LESSONS_SELECTOR_MAX_CALLS",
-    "GPTME_LESSONS_SELECTOR_TIMEOUT",
-    "GPTME_LESSONS_ITEM_RECEIPTS_DIR",
-)
-# Snapshot taken before any workspace `.env` is loaded (see gptme/__init__.py).
-# Repositories cannot enable command execution by writing selector keys to .env.
-_trusted_env: dict[str, str | None] | None = None
+# The snapshot itself lives in _trusted_env so `import gptme` can take it without
+# importing this module's subprocess/json/logging stack. Same dict object, so
+# in-place updates are seen by both; tests may replace this attribute.
+_trusted_env: dict[str, str | None] | None = _env_snapshot.snapshot
 
 
 def capture_trusted_selector_env() -> None:
     """Record selector settings from the process environment, once, pre-.env."""
     global _trusted_env
     if _trusted_env is None:
-        _trusted_env = {key: os.environ.get(key) for key in _SELECTOR_ENV_KEYS}
+        _trusted_env = _env_snapshot.capture()
 
 
 def _selector_env(key: str) -> str | None:
