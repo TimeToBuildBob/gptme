@@ -369,3 +369,68 @@ def test_conversation_logdir_resolves_transcript_paths(
     output = logdir / rel
     output.parent.mkdir(parents=True, exist_ok=True)
     assert _conversation_logdir(output) == logdir
+
+
+@pytest.mark.parametrize("unsaved", [1, 2])
+@pytest.mark.parametrize("undone", [1, 2])
+def test_retry_after_failed_post_replace_sync_keeps_other_managers_undo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, unsaved: int, undone: int
+) -> None:
+    """#6092: a retry after a failed post-replace sync must not resurrect an undo.
+
+    The first attempt rebases onto the other manager's undo and replaces the
+    file, then ``sync_directory`` raises. The caller keeps its old cursor and
+    ``[p, x, ..., y]``; the file already holds ``[p, y]``. The retry must
+    recognize that file instead of rewriting the undone messages back.
+    """
+    from gptme.logmanager import manager as manager_module
+
+    path = tmp_path / "conversation.jsonl"
+    undone_msgs = [Message("assistant", f"x{i}") for i in range(undone)]
+    stale = Log([Message("user", "p"), *undone_msgs]).write_jsonl(path, append=True)
+    other = Log.read_jsonl(path)
+    for _ in range(undone):
+        other = other.pop()
+    other.write_jsonl(path)
+    assert _contents(path) == ["p"]
+
+    own = [Message("user", f"y{i}") for i in range(unsaved)]
+    for msg in own:
+        stale = stale.append(msg)
+
+    real_sync = manager_module.sync_directory
+    calls = {"n": 0}
+
+    def flaky_sync(target: Path) -> None:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise OSError("fsync failed")
+        real_sync(target)
+
+    monkeypatch.setattr(manager_module, "sync_directory", flaky_sync)
+    with pytest.raises(OSError, match="fsync failed"):
+        stale.write_jsonl(path, append=True)
+    expected = ["p", *(f"y{i}" for i in range(unsaved))]
+    assert _contents(path) == expected
+
+    retried = stale.write_jsonl(path, append=True)
+
+    assert _contents(path) == expected
+    assert [m.content for m in retried.messages] == expected
+    retried.append(Message("assistant", "z")).write_jsonl(path, append=True)
+    assert _contents(path) == [*expected, "z"]
+
+
+def test_retry_after_failed_sync_does_not_swallow_a_different_unsaved_run(
+    tmp_path: Path,
+) -> None:
+    """A rewritten file that is not our unsaved run is not an undo: keep rewrite semantics."""
+    path = tmp_path / "conversation.jsonl"
+    stale = Log([Message("user", "p"), Message("assistant", "x")]).write_jsonl(
+        path, append=True
+    )
+    Log([Message("user", "p"), Message("user", "other")]).write_jsonl(path)
+
+    stale.append(Message("user", "y")).write_jsonl(path, append=True)
+
+    assert _contents(path) == ["p", "x", "y"]

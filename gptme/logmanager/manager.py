@@ -372,11 +372,13 @@ class Log:
             rows = sum(1 for line in output.read_bytes().splitlines() if line.strip())
         except (OSError, ValueError):
             return None
-        if rows != len(on_disk) or len(on_disk) >= len(self.persisted):
+        if rows != len(on_disk):
             return None
         from ..util.file_storage import get_stored_path
 
         logdir = _conversation_logdir(output)
+        # How many leading rows still match the history we persisted.
+        matched = 0
         for raw, old, disk in zip(self.persisted, baseline, on_disk):
             # Either load may have skipped a missing/unreadable attachment.
             # Only hashes without a valid original snapshot may migrate;
@@ -396,8 +398,25 @@ class Log:
                         hashes.pop(key, None)
             candidate = disk.replace(file_hashes=hashes)
             if candidate.to_dict() != json.loads(json.dumps(old.to_dict())):
-                return None
-        return tuple(on_disk)
+                break
+            matched += 1
+        # A strict prefix of what we persisted is the undo. After it may come
+        # a leading run of our own unsaved messages: a retried write whose
+        # first attempt replaced the file but failed in ``sync_directory``
+        # (the caller kept its old cursor). Keep that run out of the prefix so
+        # the rewrite does not duplicate it, and so the undone messages are
+        # not resurrected by treating the file as unrelated.
+        unsaved = self.messages[len(self.persisted) :]
+        for keep in range(min(matched, len(self.persisted) - 1), -1, -1):
+            run = on_disk[keep:]
+            if len(run) > len(unsaved):
+                break
+            if all(
+                disk.to_dict() == json.loads(json.dumps(own.to_dict()))
+                for disk, own in zip(run, unsaved)
+            ):
+                return tuple(on_disk[:keep])
+        return None
 
     def write_jsonl(self, path: PathLike, *, append: bool = False) -> "Log":
         output = Path(path)
