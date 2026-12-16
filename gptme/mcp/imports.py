@@ -1325,7 +1325,13 @@ _SEGMENT_RE = re.compile(
 _PLAIN = r"[A-Za-z0-9._+/=@:!%^*~-]*"
 _PLAIN_QUOTED_RE = re.compile(rf""""{_PLAIN}"|'{_PLAIN}'""")
 # a space-separated (libpq) connection string field: "host=h password=x"
-_KEYWORD_PAIR_RE = re.compile(rf"(?P<name>[A-Za-z_][A-Za-z0-9_]*)=(?P<value>{_PLAIN})")
+# The value is any run without whitespace or quotes, or such a run in one pair of
+# quotes: a password may hold "#", "," or "?". Shell characters and ";" are ruled
+# out for the whole value before this applies.
+_KEYWORD_VALUE = r"""[^\s"'\\]*"""
+_KEYWORD_PAIR_RE = re.compile(
+    rf"""(?P<name>[A-Za-z_][A-Za-z0-9_]*)=(?P<value>{_KEYWORD_VALUE}|"{_KEYWORD_VALUE}"|'{_KEYWORD_VALUE}')"""
+)
 _CONNECTION_SECRET_NAMES = frozenset(
     "password sslpassword pwd accountkey sharedaccesskey secret token".split()
 )
@@ -1453,6 +1459,14 @@ def _name_words(name: str) -> list[str]:
     return [w.lower() for w in _FLAG_WORD_BREAK_RE.split(name) if w]
 
 
+def _is_connection_flag(name: str) -> bool:
+    """True if the flag or env-style ``name`` says its value is a connection string.
+
+    "--dsn", "--connection-string", "PG_DSN": the same words as for an env key.
+    """
+    return not _CONNECTION_KEY_WORDS.isdisjoint(_name_words(name.lstrip("-")))
+
+
 def _is_credential_flag(flag: str) -> bool:
     """True if ``flag`` is named as taking a credential value."""
     m = _FLAG_RE.fullmatch(flag)
@@ -1519,6 +1533,15 @@ def _mask_argument(arg: str, container: bool = False) -> str:
     label, value = m[1], m[2]
     if label in {"--env=", "--header="}:
         return label + _mask_argument(value)
+    if (
+        label.endswith("=")
+        and _is_connection_flag(label[:-1])
+        and not _is_credential_flag(label[:-1])
+        and not _names_non_secret(label[:-1])
+    ):
+        # "--dsn=host=h password=x", "PG_DSN=...": the fields of a connection
+        # string. Anything that may be code is returned as it is
+        return label + _mask_connection_secrets(value)
     if (
         container
         and label.startswith("-e")
@@ -1598,6 +1621,15 @@ def _shown_args(command: str, args: list[str]) -> list[str]:
             and not arg.startswith("--")
         ):
             value = _mask_value(arg)
+        elif (
+            previous.startswith("-")
+            and not arg.startswith("-")
+            and _is_connection_flag(previous)
+            and not _is_credential_flag(previous)
+            and not _names_non_secret(previous.lstrip("-"))
+        ):
+            # "--dsn", "host=h password=x": the next argument is the string
+            value = _mask_connection_secrets(arg)
         else:
             value = _mask_argument(arg, container)
         value = _URL_RE.sub(lambda m: _mask_url(m[0]), value)

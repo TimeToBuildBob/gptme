@@ -836,6 +836,11 @@ def test_load_prompt_shows_package_sources_without_url_credentials(
             "host=h\tpassword=sekrit123  sslpassword=sekrit456",
             "host=h\\x09password=***  sslpassword=***",
         ),
+        # a password with characters outside the plain set, or quoted
+        ("PG_DSN", "host=h password=sekrit#123", "host=h password=***"),
+        ("PG_DSN", "host=h password=sekrit,1?2[3]", "host=h password=***"),
+        ("PG_DSN", "host=h password='sekrit#123' user=u", "host=h password=*** user=u"),
+        ("PG_DSN", 'host=h password="sekrit,123"', "host=h password=***"),
     ],
 )
 def test_load_prompt_masks_connection_string_secrets(
@@ -1201,3 +1206,67 @@ def test_load_prompt_keeps_fused_name_lookalikes_and_code_visible(
     prompt = _load_prompt(_config_with([]), "load s")
 
     assert f"Command: {shlex.join(['docker', *args])}" in prompt
+
+
+@pytest.mark.parametrize(
+    ("args", "shown"),
+    [
+        (
+            ["--dsn", "host=h user=u password=sekrit#123"],
+            ["--dsn", "host=h user=u password=***"],
+        ),
+        (
+            ["--dsn=host=h user=u password=sekrit123"],
+            ["--dsn=host=h user=u password=***"],
+        ),
+        (
+            ["--connection-string", "host=h password='sekrit,123'"],
+            ["--connection-string", "host=h password=***"],
+        ),
+        (
+            ["--connection-string=Server=x;Password=sekrit123"],
+            ["--connection-string=Server=x;Password=***"],
+        ),
+        # the positional form a container runner gets after "-e"
+        (
+            ["-e", "PG_DSN=host=h password=sekrit123"],
+            ["-e", "PG_DSN=host=h password=***"],
+        ),
+    ],
+)
+def test_load_prompt_masks_connection_string_arguments(
+    isolated_home: Path, args: list[str], shown: list[str]
+) -> None:
+    _write_json(
+        isolated_home / ".claude.json",
+        {"mcpServers": {"s": {"command": "docker", "args": args}}},
+    )
+
+    prompt = _load_prompt(_config_with([]), "load s")
+
+    assert f"Command: {shlex.join(['docker', *shown])}" in prompt
+    assert "sekrit" not in prompt
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["--dsn", "host=h password=x ./evil.sh"],
+        ["--dsn=host=h password='x ./evil.sh'"],
+        ["--db", "/var/lib/db.sqlite"],
+        ["--db-path", "password=x"],
+        ["--database=./evil.sh"],
+        ["--connection-string", "password=x$(./evil.sh)"],
+    ],
+)
+def test_load_prompt_connection_string_arguments_do_not_hide_code(
+    isolated_home: Path, args: list[str]
+) -> None:
+    _write_json(
+        isolated_home / ".claude.json",
+        {"mcpServers": {"s": {"command": "run-server", "args": args}}},
+    )
+
+    assert f"Command: {shlex.join(['run-server', *args])}" in _load_prompt(
+        _config_with([]), "load s"
+    )
