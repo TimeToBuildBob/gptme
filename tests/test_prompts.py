@@ -41,8 +41,9 @@ def test_get_prompt_short():
     # Note: prompt size grows with new tools/features; bump ceiling as needed
     # Ceiling bumped to 4550 for the todo tool's command parameter,
     # then to 4600 for the memory tool's type and remember/skip guidance,
-    # and to 5100 for feedback's report instructions and optional dev tools
-    assert 400 < len_tokens(combined_content, "gpt-4") < 5100 + user_config_size
+    # to 5100 for feedback's report instructions and optional dev tools,
+    # and to 5250 for the jobs tool's typed job controls
+    assert 400 < len_tokens(combined_content, "gpt-4") < 5250 + user_config_size
 
 
 def test_get_prompt_custom():

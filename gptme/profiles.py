@@ -217,7 +217,7 @@ BUILTIN_PROFILES: dict[str, Profile] = {
             "(screenshot path or ARIA snapshot). Avoid unnecessary file modifications.\n"
         ),
         # browser included for structured-first web interaction (snapshot_url, open_page, etc.)
-        tools=["computer", "browser", "vision", "ipython", "shell"],
+        tools=["computer", "browser", "vision", "ipython", "shell", "jobs"],
         behavior=ProfileBehavior(),
     ),
     "browser-use": Profile(
@@ -247,7 +247,7 @@ BUILTIN_PROFILES: dict[str, Profile] = {
         ),
         # ipython required: browser functions (read_url, screenshot_url, etc.) are
         # Python functions callable via ipython, not standalone tools
-        tools=["browser", "screenshot", "vision", "ipython", "shell"],
+        tools=["browser", "screenshot", "vision", "ipython", "shell", "jobs"],
         behavior=ProfileBehavior(),
     ),
     "verifier": Profile(
