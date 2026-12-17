@@ -6,11 +6,13 @@ restricts nothing the user did not have, so ACP workers must keep working.
 """
 
 import importlib
+from dataclasses import replace
 
 import pytest
 
-from gptme.tools import set_session_allowlist
-from gptme.tools.subagent import subagent
+from gptme.config import setup_config_from_cli
+from gptme.tools import clear_tools, init_tools, set_session_allowlist
+from gptme.tools.subagent import subagent, subagent_continue
 from gptme.tools.subagent.api import _subagents, _subagents_lock
 from gptme.util import delegate as d
 
@@ -93,7 +95,12 @@ def test_default_allowlist_matcher(monkeypatch):
     tools = _install_delegate_allowlist(monkeypatch)
     assert d.is_delegation_default_allowlist(tools)
     assert not d.is_delegation_default_allowlist(["shell", "subagent"])
+    # The saved list outlives the setting: a flagless resume loads it again.
     monkeypatch.delenv(d.DELEGATE_ENV)
+    assert d.is_delegation_default_allowlist(tools)
+    assert not d.is_delegation_default_allowlist(["shell", "subagent"])
+    # Inside a subagent the list is still treated as a restriction.
+    monkeypatch.setattr(d, "_in_subagent", lambda: True)
     assert not d.is_delegation_default_allowlist(tools)
 
 
@@ -108,3 +115,69 @@ def test_acp_worker_starts_under_plain_delegate_non_interactive(monkeypatch, tmp
     assert sa.thread is not None
     sa.thread.join(timeout=2)
     assert not sa.thread.is_alive()
+
+
+@pytest.mark.parametrize("interactive", [True, False])
+def test_acp_worker_survives_resume_without_delegate(
+    monkeypatch, tmp_path, interactive
+):
+    """``--delegate`` persists its tool list; a flagless resume loads it back.
+
+    gptme/gptme#6442: the guard then saw an explicit allowlist and refused ACP.
+    """
+    from gptme.config.core import _config_var
+
+    _stub_acp(monkeypatch, tmp_path)
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    for key in ("TOOL_ALLOWLIST", "GPTME_TOOL_ALLOWLIST"):
+        monkeypatch.delenv(key, raising=False)
+    user_config = str(tmp_path / "config.toml")
+    monkeypatch.setattr("gptme.config.user.config_path", user_config)
+    monkeypatch.setattr("gptme.config.config_path", user_config)
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    logdir = tmp_path / "logs" / "conv"
+
+    def setup():
+        return setup_config_from_cli(
+            workspace=workspace,
+            logdir=logdir,
+            model="openai/gpt-4o",
+            tool_allowlist=d.delegate_tool_allowlist(None),
+            interactive=interactive,
+        )
+
+    token = _config_var.set(None)
+    try:
+        # gptme --delegate --name conv
+        monkeypatch.setenv(d.DELEGATE_ENV, "3")
+        first = setup()
+        assert first.chat is not None and first.chat.tools is not None
+        assert "subagent" in first.chat.tools
+
+        # gptme --resume --name conv
+        monkeypatch.delenv(d.DELEGATE_ENV)
+        resumed = setup()
+        assert resumed.chat is not None and resumed.chat.tools == first.chat.tools
+        clear_tools()
+        init_tools(resumed.chat.tools)
+
+        subagent("acp-resumed", "task", use_acp=True)
+        with _subagents_lock:
+            sa = next(s for s in _subagents if s.agent_id == "acp-resumed")
+        assert sa.thread is not None
+        sa.thread.join(timeout=2)
+        assert not sa.thread.is_alive()
+
+        with _subagents_lock:
+            index = _subagents.index(sa)
+            _subagents[index] = replace(sa, acp_session_id="session-1")
+        subagent_continue("acp-resumed", "more")
+        with _subagents_lock:
+            continued = next(s for s in _subagents if s.agent_id == "acp-resumed")
+        assert continued.thread is not None
+        continued.thread.join(timeout=2)
+        assert not continued.thread.is_alive()
+    finally:
+        clear_tools()
+        _config_var.reset(token)

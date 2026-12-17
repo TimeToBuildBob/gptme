@@ -283,6 +283,16 @@ def delegate_tool_allowlist(spec: str | None) -> str | None:
     return spec
 
 
+def _default_toolset_with_subagent() -> list[str]:
+    """The default toolset plus ``subagent``, which is off by default."""
+    from ..tools import get_toolchain
+
+    tools = [tool.name for tool in get_toolchain(None)]
+    if "subagent" not in tools:
+        tools.append("subagent")
+    return tools
+
+
 def default_tools_with_subagent() -> list[str] | None:
     """The default toolset plus ``subagent``, when delegation is on; else None.
 
@@ -292,26 +302,24 @@ def default_tools_with_subagent() -> list[str] | None:
     """
     if configured_delegate() is None or _in_subagent():
         return None
-    from ..tools import get_toolchain
-
-    tools = [tool.name for tool in get_toolchain(None)]
-    if "subagent" not in tools:
-        tools.append("subagent")
-    return tools
+    return _default_toolset_with_subagent()
 
 
 def is_delegation_default_allowlist(allowlist: list[str] | None) -> bool:
     """True when ``allowlist`` is exactly the default toolset plus ``subagent``.
 
-    That is the allowlist plain ``--delegate`` installs. It restricts nothing
-    the user did not already have, so the ACP guard (which refuses to run next
-    to an operator restriction it cannot enforce) must not treat it as one.
-    An explicit list the user chose is not matched unless it is the same set.
+    That is the allowlist plain ``--delegate`` installs. It takes away none of
+    the default tools, so the ACP guard (which refuses to run next to an
+    operator restriction it cannot enforce) does not treat it as one. An
+    explicit list the user chose is not matched unless it is the same set.
+
+    Deliberately independent of whether delegation is configured now: the list
+    is saved with the conversation, so ``--resume`` without ``--delegate`` loads
+    it again (gptme/gptme#6442).
     """
-    if allowlist is None:
+    if allowlist is None or _in_subagent():
         return False
-    expected = default_tools_with_subagent()
     # Non-interactive runs append ``complete`` to whatever list was chosen.
-    return expected is not None and set(allowlist) - {"complete"} == set(expected) - {
+    return set(allowlist) - {"complete"} == set(_default_toolset_with_subagent()) - {
         "complete"
     }
