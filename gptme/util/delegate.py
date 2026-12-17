@@ -230,16 +230,19 @@ def strip_delegation_messages(msgs: list) -> list:
     prompt, so it is excised from that message rather than the whole message
     being dropped.
 
-    Only the leading system block is touched. Later system messages are tool
-    results, and one that merely prints a ``# Delegation mode`` heading must
-    reach the child intact.
+    Only prompt messages are touched: the leading system block, and later
+    replacement prompts (``/model``, ``/tools load``), which carry a
+    ``prompt_generation`` marker. Other later system messages are tool results,
+    and one that merely prints a ``# Delegation mode`` heading must reach the
+    child intact.
     """
     out = []
     in_prompt = True
     for m in msgs:
         if m.role != "system":
             in_prompt = False
-        if in_prompt and is_delegation_message(m):
+        regenerated = bool(m.metadata and "prompt_generation" in m.metadata)
+        if (in_prompt or regenerated) and is_delegation_message(m):
             stripped = strip_delegation_section(m.content)
             if not stripped.strip():
                 continue

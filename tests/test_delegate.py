@@ -294,6 +294,35 @@ def test_fork_keeps_tool_result_that_prints_the_header():
     assert d.strip_delegation_messages(parent)[-1] is shell
 
 
+def test_fork_strips_section_from_regenerated_prompts(monkeypatch):
+    """``/model`` and ``/tools load`` append a new prompt mid-conversation."""
+    from gptme.prompts import get_prompt
+    from gptme.tools import get_tools, init_tools
+
+    monkeypatch.setenv(d.DELEGATE_ENV, "2")
+    init_tools(["subagent"])
+    startup = get_prompt(get_tools(), prompt="short", interactive=False)
+    replacement = get_prompt(
+        get_tools(),
+        prompt="short",
+        interactive=False,
+        prompt_generation="replacement",
+    )
+    assert any(d.is_delegation_message(m) for m in startup)
+    assert any(d.is_delegation_message(m) for m in replacement)
+    shell = Message("system", f"Ran command:\n\n{d.DELEGATION_HEADER}\nkeep me")
+    parent = [*startup, Message("user", "build it"), *replacement, shell]
+
+    fork = d.strip_delegation_messages(parent)
+
+    assert not any(d.is_delegation_message(m) for m in fork if m is not shell)
+    assert fork[-1] is shell
+    # Only the section is cut: the replacement keeps its marker and the rest.
+    kept = [m for m in fork if m.metadata and "prompt_generation" in m.metadata]
+    assert len(kept) == len(replacement)
+    assert all(m.content.strip() for m in kept)
+
+
 @pytest.mark.parametrize(
     ("argv", "cap", "prompts"),
     [
