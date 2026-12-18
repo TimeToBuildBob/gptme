@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>gptme/gptme#6425 — visual comparison</title>
+  <style>
+    :root { color-scheme: light dark; --bg: #111; --fg: #eee; --muted: #9aa; --cell: #1b1b1b; --gap: #333; }
+    body { font: 14px/1.45 system-ui, sans-serif; margin: 24px; background: var(--bg); color: var(--fg); }
+    h1 { font-size: 1.4rem; font-weight: 600; }
+    .note { color: var(--muted); max-width: 72rem; }
+    table { border-collapse: collapse; width: 100%; margin: 1.5rem 0 3rem; }
+    th, td { border: 1px solid var(--gap); vertical-align: top; padding: 8px; background: var(--cell); }
+    th { font-size: 12px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+    td img { display: block; width: 100%; height: auto; background: #000; }
+    .pending { color: var(--muted); font-style: italic; padding: 2rem 1rem; text-align: center; }
+    .caption { font-size: 12px; color: var(--muted); margin-top: 6px; }
+    .gaps { max-width: 72rem; }
+    .gaps li { margin: 0.3rem 0; }
+  </style>
+</head>
+<body>
+  <h1>gptme WebUI redesign — visual comparison</h1>
+  <p class="note">
+    Columns: <strong>gptme before</strong> (pre-epic master <code>ec00ff5b8</code>)
+    | <strong>gptme redesigned</strong> (implemented slices, some still in open PRs)
+    | <strong>ChatGPT desktop in Codex mode</strong>.
+    Window size for baseline/typography: 1280×860 chromium. Prototypes are labeled.
+    Codex cells stay empty until a cleared or sanitized full-window reference exists;
+    the only Codex image used is the already-redacted minimap crop from
+    <a href="https://github.com/gptme/gptme/issues/6425">gptme/gptme#6425</a>.
+  </p>
+
+  <table>
+    <thead>
+      <tr>
+        <th style="width:8%">Scenario</th>
+        <th>gptme before</th>
+        <th>gptme redesigned</th>
+        <th>ChatGPT Codex mode</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Shell, long chat (light)</td>
+        <td>
+          <img src="shots/before-shell-light.png" alt="Before: light shell, split-only strip, no title, no minimap" />
+          <div class="caption">Split-only strip. No conversation title, no minimap, default 14px chrome.</div>
+        </td>
+        <td>
+          <img src="shots/after-typography-light.png" alt="After: 13px chrome, 15px body, unboxed headings, denser rows" />
+          <div class="caption">Prototype of #6530 on this branch: 13px chrome, 15px/1.7 body, unboxed headings. Title bar is #6459 (open). Minimap is merged #6428, hidden in this demo seed.</div>
+        </td>
+        <td><div class="pending">Pending cleared full-window Codex reference.</div></td>
+      </tr>
+      <tr>
+        <td>Shell, long chat (dark)</td>
+        <td>
+          <img src="shots/before-shell-dark.png" alt="Before: dark shell" />
+        </td>
+        <td>
+          <img src="shots/after-typography-dark.png" alt="After: dark typography/density" />
+          <div class="caption">Same #6530 pass in dark. Heading contrast kept; no boxed border-b.</div>
+        </td>
+        <td><div class="pending">Pending cleared full-window Codex reference.</div></td>
+      </tr>
+      <tr>
+        <td>Account footer</td>
+        <td><div class="pending">Absent before the epic.</div></td>
+        <td>
+          <img src="shots/after-account-collapsed.png" alt="Account row collapsed" />
+          <img src="shots/after-account-expanded.png" alt="Account row expanded" />
+          <div class="caption">Merged #6467. Live on gptme.ai waits on gptme-cloud#1734.</div>
+        </td>
+        <td><div class="pending">Pending cleared Codex account-footer crop.</div></td>
+      </tr>
+      <tr>
+        <td>Open title menu</td>
+        <td><div class="pending">Absent (title lived in the sidebar).</div></td>
+        <td>
+          <img src="shots/after-title-menu.png" alt="Conversation title menu open" />
+          <div class="caption">Open PR #6459. Prototype, not merged.</div>
+        </td>
+        <td><div class="pending">Pending cleared Codex title-menu crop.</div></td>
+      </tr>
+      <tr>
+        <td>Turn minimap</td>
+        <td>
+          <img src="shots/before-shell-light.png" alt="Before: no minimap" />
+          <div class="caption">No rail.</div>
+        </td>
+        <td>
+          <img src="shots/after-minimap.png" alt="Turn minimap with five user turns" />
+          <div class="caption">Merged #6428. One tick per user turn.</div>
+        </td>
+        <td>
+          <img src="https://github.com/user-attachments/assets/0b347f6d-ea1f-418e-8b13-795585a8cac9" alt="Redacted Codex minimap hover crop from the issue" />
+          <div class="caption">Only cleared Codex reference: redacted hover crop from the issue.</div>
+        </td>
+      </tr>
+      <tr>
+        <td>Compact table + tool row</td>
+        <td>
+          <img src="shots/before-table-light.png" alt="Before: gridded card table" />
+          <img src="shots/before-table-crop-light.png" alt="Before: table crop" />
+          <div class="caption">Gridded card table on pre-epic master.</div>
+        </td>
+        <td>
+          <img src="shots/after-compact-tables.png" alt="Compact markdown tables" />
+          <img src="shots/after-tool-rows-expanded.png" alt="Quiet tool row with viewed-image thumbnail" />
+          <div class="caption">Tables: open #6461. Tool rows: merged #6466.</div>
+        </td>
+        <td><div class="pending">Pending cleared Codex table/tool-row crop.</div></td>
+      </tr>
+      <tr>
+        <td>Summary + sources</td>
+        <td><div class="pending">Absent before the epic.</div></td>
+        <td>
+          <img src="shots/after-summary.png" alt="Conversation summary popover" />
+          <img src="shots/after-sources.png" alt="Sources grouped by provider" />
+          <div class="caption">Summary merged #6445. Sources: open #6450.</div>
+        </td>
+        <td><div class="pending">Pending cleared Codex summary crop.</div></td>
+      </tr>
+      <tr>
+        <td>Subagent list / detail</td>
+        <td><div class="pending">Absent before the epic.</div></td>
+        <td>
+          <img src="shots/after-subagents.png" alt="Subagent viewer" />
+          <div class="caption">Open #6448. Prototype.</div>
+        </td>
+        <td><div class="pending">Pending cleared Codex subagent crop.</div></td>
+      </tr>
+      <tr>
+        <td>Tab launcher</td>
+        <td><div class="pending">Single right-panel registry, no + menu.</div></td>
+        <td><div class="pending">Merged #6447, screenshot not captured yet.</div></td>
+        <td><div class="pending">Pending cleared Codex tab-launcher crop.</div></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>Gaps / regressions, not the best-looking state</h2>
+  <ul class="gaps">
+    <li>Codex column is incomplete on purpose. No private ChatGPT conversations were captured. Only the issue's redacted minimap crop is used.</li>
+    <li>Typography #6530 is this branch, not master. Title menu #6459, compact tables #6461, sources #6450, subagents #6448, Tauri overlay #6465 are still open.</li>
+    <li>Account row is not live on gptme.ai until gptme-cloud#1734 merges.</li>
+    <li>No matched Tauri native-window shot yet; web layout only.</li>
+    <li>Tab launcher row has no redesigned screenshot yet.</li>
+    <li>Mobile home has a before shot only.</li>
+  </ul>
+</body>
+</html>
