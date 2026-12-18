@@ -108,8 +108,22 @@ def test_reachable_ignores_dots_inside_attribute_selector_values(tmp_path):
 
 
 def test_reachable_single_quoted_custom_property_used_by_content(tmp_path):
+    # reachable() always collects --fa, so other names are needed to test the var() link
     root = _css_page(
         tmp_path,
-        ".icon { --fa: '\\f1e0'; }\n.icon::before { content: var(--fa); }\n",
+        ".icon { --my-icon: '\\f1e0'; --unused: '\\f013'; }\n"
+        ".icon::before { content: var(--my-icon); }\n",
     )
-    assert 0xF1E0 in sdf.reachable(root)
+    cps = set(sdf.reachable(root))
+    assert 0xF1E0 in cps
+    assert 0xF013 not in cps  # no content: var() leads to --unused
+
+
+def test_reachable_follows_custom_properties_that_refer_to_each_other(tmp_path):
+    # --pst-icon-admonition-note: var(--pst-icon-info-circle) and the like
+    root = _css_page(
+        tmp_path,
+        ".icon { --leaf: '\\f05a'; --middle: var(--leaf); --top: var(--middle); }\n"
+        ".icon::before { content: var(--top); }\n",
+    )
+    assert 0xF05A in sdf.reachable(root)
