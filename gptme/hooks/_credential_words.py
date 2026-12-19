@@ -76,11 +76,9 @@ def _split_words(node: "Node") -> list[str] | None:
         except ValueError:
             return None
 
-    words = split([(s, e, b"") for s, e in removed])
-    if words is not None:
-        return words
     # shlex does not know `$'...'`, where `\\'` is a quote character rather
-    # than a terminator. Spell each one out as the plain word bash makes of it.
+    # than a terminator, and it would read `$'bash'` as the word `$bash`. Spell
+    # each one out as the plain word bash makes of it.
     edits = [(s, e, b"") for s, e in removed] + ansi_c_edits(node, removed)
     return split(edits)
 
@@ -111,7 +109,8 @@ def _decode_ansi_c(body: str) -> str:
         except (ValueError, OverflowError):
             return m.group(0)
 
-    return _ANSI_C_ESCAPE.sub(one, body)
+    # Bash ends the string at the first NUL, whatever follows it.
+    return _ANSI_C_ESCAPE.sub(one, body).split("\0", 1)[0]
 
 
 def _ansi_c_nodes(node: "Node") -> list["Node"]:

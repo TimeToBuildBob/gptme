@@ -1393,6 +1393,20 @@ def _last_command(node: "Node") -> "Node":
     return node
 
 
+def _stdin_consumers(node: "Node") -> list["Node"]:
+    """Commands a redirect over `node` feeds: the last of a list, all of a group."""
+    node = _last_command(node)
+    if node.type in {"compound_statement", "subshell"}:
+        return [c for child in node.named_children for c in _group_commands(child)]
+    return [node]
+
+
+def _group_commands(node: "Node") -> list["Node"]:
+    if node.type in {"pipeline", "list", "compound_statement", "subshell"}:
+        return [c for child in node.named_children for c in _group_commands(child)]
+    return [node]
+
+
 def _child_stdin(node: "Node", piped: bool) -> list[tuple["Node", bool]]:
     """Pair each child with whether its stdin is a pipe."""
     children = node.named_children
@@ -1886,60 +1900,64 @@ def credential_output_reason(
                 if reason := _herestring_reason(node, words, depth):
                     return reason
         if node.type == "redirected_statement":
-            body = node.child_by_field_name("body")
-            body_piped = piped or (body is not None and last_command_piped(body))
-            if body is not None:
-                body = _last_command(body)
-                redirected[(body.start_byte, body.end_byte, body.type)] = [
-                    c for c in node.named_children if c.type.endswith("_redirect")
-                ]
+            top = node.child_by_field_name("body")
+            body_piped = piped or (top is not None and last_command_piped(top))
             redirect_nodes = [
                 c for c in node.named_children if c.type.endswith("_redirect")
             ]
-            body_words = _split_words(body) if body else []
-            if body_words is None:
-                # Fail closed: a body that will not split cannot be told from
-                # a shell, so check the feed it reads as if it were one.
-                body_words = ["bash"]
-            raw_words = [*body_words, *_hoisted_words(redirect_nodes)]
-            words = _unwrap(raw_words)
-            if body_piped and (
-                reason := captured_redirect_reason(node, raw_words, body_piped)
-            ):
-                return reason
-            if words and PurePosixPath(words[0]).name in _SHELLS:
-                child_shell = PurePosixPath(words[0]).name
-                _, _, stdin_code = _shell_options(child_shell, words[1:])
-                if stdin_code:
-                    if reason := captured_redirect_reason(node, words, body_piped):
-                        return reason
-                    # A child shell only governs its own code. Reassigning the
-                    # enclosing `shell` would re-check earlier siblings under
-                    # the wrong shell: `zsh -c 'typeset TOKEN; bash <<EOF...'`
-                    # must still apply zsh's named-value printing rule.
-                    for redirect in node.named_children:
-                        for child in redirect.named_children:
-                            if child.type == "heredoc_body":
-                                if reason := credential_output_reason(
-                                    (child.text or b"").decode(),
-                                    depth + 1,
-                                    shell=child_shell,
-                                ):
-                                    return reason
-                    # Several here-strings feeding one shell: bash applies the
-                    # last, so an earlier operand the parser did surface is
-                    # overridden and must not decide on its own. Let the raw
-                    # recovery below judge the last operand instead.
-                    if len(_herestring_offsets(node)) > 1 and body is not None:
-                        herestring_overridden.add(
-                            (body.start_byte, body.end_byte, body.type)
-                        )
-                    # tree-sitter-bash drops the `<<<` operator when it follows
-                    # another redirect: `bash 2>&1 <<< env` parses as an ERROR
-                    # plus a plain file_redirect, so the here-string never
-                    # appears as a herestring_redirect node. Recover the operand
-                    # from the raw statement text instead.
-                    if reason := _herestring_raw_reason(node, depth, shell=child_shell):
-                        return reason
+            # A group (`{ bash; } <<EOF`) hands its redirect to every command in it.
+            bodies = _stdin_consumers(top) if top is not None else [None]
+            for body in bodies:
+                if body is not None:
+                    redirected[(body.start_byte, body.end_byte, body.type)] = (
+                        redirect_nodes
+                    )
+                body_words = _split_words(body) if body else []
+                if body_words is None:
+                    # Fail closed: a body that will not split cannot be told from
+                    # a shell, so check the feed it reads as if it were one.
+                    body_words = ["bash"]
+                raw_words = [*body_words, *_hoisted_words(redirect_nodes)]
+                words = _unwrap(raw_words)
+                if body_piped and (
+                    reason := captured_redirect_reason(node, raw_words, body_piped)
+                ):
+                    return reason
+                if words and PurePosixPath(words[0]).name in _SHELLS:
+                    child_shell = PurePosixPath(words[0]).name
+                    _, _, stdin_code = _shell_options(child_shell, words[1:])
+                    if stdin_code:
+                        if reason := captured_redirect_reason(node, words, body_piped):
+                            return reason
+                        # A child shell only governs its own code. Reassigning the
+                        # enclosing `shell` would re-check earlier siblings under
+                        # the wrong shell: `zsh -c 'typeset TOKEN; bash <<EOF...'`
+                        # must still apply zsh's named-value printing rule.
+                        for redirect in node.named_children:
+                            for child in redirect.named_children:
+                                if child.type == "heredoc_body":
+                                    if reason := credential_output_reason(
+                                        (child.text or b"").decode(),
+                                        depth + 1,
+                                        shell=child_shell,
+                                    ):
+                                        return reason
+                        # Several here-strings feeding one shell: bash applies the
+                        # last, so an earlier operand the parser did surface is
+                        # overridden and must not decide on its own. Let the raw
+                        # recovery below judge the last operand instead.
+                        if len(_herestring_offsets(node)) > 1 and body is not None:
+                            herestring_overridden.add(
+                                (body.start_byte, body.end_byte, body.type)
+                            )
+                        # tree-sitter-bash drops the `<<<` operator when it follows
+                        # another redirect: `bash 2>&1 <<< env` parses as an ERROR
+                        # plus a plain file_redirect, so the here-string never
+                        # appears as a herestring_redirect node. Recover the operand
+                        # from the raw statement text instead.
+                        if reason := _herestring_raw_reason(
+                            node, depth, shell=child_shell
+                        ):
+                            return reason
         pending.extend(_child_stdin(node, piped))
     return None

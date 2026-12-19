@@ -63,3 +63,35 @@ def test_ansi_c_quoted_quote_does_not_hide_the_command(command):
 )
 def test_ansi_c_quoted_quote_in_a_harmless_command_is_allowed(command):
     assert credential_output_reason(command) is None
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        # Bash ends `$'...'` at the first NUL, so these all run `bash`.
+        "$'bash\\0\\'' <<'EOF'\nprintenv\nEOF\n",
+        "$'bash\\0x' <<'EOF'\nprintenv\nEOF\n",
+        "$'bash' <<'EOF'\nprintenv\nEOF\n",
+        "$'ba\\x73h' <<'EOF'\nprintenv\nEOF\n",
+        # A compound consumer still reads the piped feed or the heredoc.
+        "echo env | { bash; } <<EOF\n$(cat)\nEOF\n",
+        "{ bash; } <<EOF\nenv\nEOF\n",
+        "( bash ) <<EOF\nenv\nEOF\n",
+        "{ true; bash; } <<EOF\nenv\nEOF\n",
+    ],
+)
+def test_ansi_c_nul_names_and_compound_consumers_are_refused(command):
+    assert credential_output_reason(command) is not None
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        # Text after the NUL is dropped, so the name is `echo`, not a shell.
+        "$'echo\\0bash' hi <<'EOF'\nprintenv\nEOF\n",
+        "{ cat; } <<EOF\nenv\nEOF\n",
+        "{ echo hi; } <<EOF\nx\nEOF\n",
+    ],
+)
+def test_ansi_c_nul_names_and_compound_consumers_stay_allowed(command):
+    assert credential_output_reason(command) is None
