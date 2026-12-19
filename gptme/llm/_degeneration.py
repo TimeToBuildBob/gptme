@@ -98,12 +98,12 @@ class _RepetitionDetector:
         self._since_check = 0  # non-code chars since last check
 
         # Separate rolling window over fenced-code text.
-        self._code_min_content = code_min_content
+        self._next_code_check = max(min_content, code_min_content, check_interval)
         self._code_threshold = max(threshold, _DEGEN_CODE_THRESHOLD_MIN)
         self._code_chunks: deque[str] = deque()
         self._code_window_len = 0
         self._code_len = 0
-        self._code_since_check = 0
+        self._code_continuation = False
         self._code_consecutive = 0
 
         # Code-fence tracking (``` fences only), carried across chunks so a
@@ -129,6 +129,8 @@ class _RepetitionDetector:
             return self.tripped
 
         self._ingest(text)
+        if self.tripped:
+            return True
 
         # A single large chunk may span multiple check intervals; loop until
         # we've consumed all pending intervals (or the guard trips).
@@ -147,25 +149,6 @@ class _RepetitionDetector:
 
             if self._consecutive >= self.trip_count:
                 self.tripped = True
-                return True
-
-        while (
-            self._code_len >= max(self._min_content, self._code_min_content)
-            and self._code_since_check >= self._check_interval
-        ):
-            self._code_since_check -= self._check_interval
-            self.checks_performed += 1
-            code_score = self._compute_score(self._code_chunks)
-
-            if code_score >= self._code_threshold:
-                self._code_consecutive += 1
-                self.score = max(self.score, code_score)
-            else:
-                self._code_consecutive = 0
-
-            if self._code_consecutive >= self.trip_count:
-                self.tripped = True
-                self.score = code_score
                 return True
 
         return self.tripped
@@ -195,9 +178,11 @@ class _RepetitionDetector:
 
         for line in chunk_lines:
             stripped = line.rstrip("\r\n")
-            if self._fence_re.match(stripped):
+            fence = not self._code_continuation and self._fence_re.match(stripped)
+            self._code_continuation = False
+            if fence:
                 self._in_code = not self._in_code
-            if self._in_code and line and not self._fence_re.match(stripped):
+            if self._in_code and line and not fence:
                 self._append_code(line)
             elif not self._in_code and line:
                 self._append_buffer(line, count_from=previous_carry_len)
@@ -212,6 +197,7 @@ class _RepetitionDetector:
             # A newline-free run inside a fence would otherwise never be
             # scored (and the carry would grow without bound).  A line this
             # long cannot be a fence marker, so flush it into the code window.
+            self._code_continuation = True
             self._append_code(self._line_carry)
             self._line_carry = ""
 
@@ -240,10 +226,30 @@ class _RepetitionDetector:
     # ------------------------------------------------------------------
     def _append_code(self, text: str) -> None:
         """Append fenced-code text to its own bounded rolling window."""
+        # Score each distinct window once, even if a chunk crosses several
+        # intervals. Never replay the warm-up period against the same suffix.
+        offset = 0
+        while offset < len(text) and not self.tripped:
+            end = offset + self._next_code_check - self._code_len
+            self._extend_code_window(text[offset:end])
+            offset = end
+            if self._code_len < self._next_code_check:
+                break
+            self._next_code_check += self._check_interval
+            self.checks_performed += 1
+            score = self._compute_score(self._code_chunks)
+            if score >= self._code_threshold:
+                self._code_consecutive += 1
+                if self._code_consecutive >= self.trip_count:
+                    self.tripped = True
+                    self.score = score
+            else:
+                self._code_consecutive = 0
+
+    def _extend_code_window(self, text: str) -> None:
         self._code_chunks.append(text)
         self._code_window_len += len(text)
         self._code_len += len(text)
-        self._code_since_check += len(text)
         while self._code_window_len > self._window and self._code_chunks:
             head = self._code_chunks[0]
             drop = self._code_window_len - self._window
