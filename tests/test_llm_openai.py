@@ -5575,6 +5575,21 @@ class TestDegenerationStreamBehaviour:
         assert exc_info.value.degenerate_provider == "together"
         assert exc_info.value.score >= 0.85
 
+    def test_local_prefix_is_not_withheld(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("GPTME_DEGENERATION_RETRY", "1")
+        terminal = _degen_chunk()
+        terminal.choices[0].finish_reason = "stop"
+        chunks = iter([_degen_chunk(content="first"), terminal])
+        self._setup(monkeypatch, [_openrouter_stream(chunks, provider=None)])
+        gen = llm_openai.stream(
+            [Message(role="user", content="Hi")], "local/test", None
+        )
+        assert next(gen) == "first"
+        assert next(chunks, None) is terminal
+        gen.close()
+
     def test_local_provider_runaway_loop_aborts(self, monkeypatch):
         """Issue #6544: a local server looping on one command must be aborted."""
         monkeypatch.delenv("GPTME_DEGENERATION_RETRY", raising=False)
@@ -6513,12 +6528,31 @@ class TestDegenerationDetectorRunawayCode:
         det = _RepetitionDetector()
         assert self._feed_chunked(det, "```shell\ncat games.txt\n```\n" * 4096)
 
+    def test_long_code_line_continuation_is_not_a_fence(self) -> None:
+        from gptme.llm._degeneration import _RepetitionDetector
+
+        det = _RepetitionDetector()
+        det.feed("```python\n" + "x" * 2100)
+        assert not det.feed("```\n" + "a = 1\n" * 200)
+        assert det._in_code
+
+    def test_code_window_needs_distinct_checks(self) -> None:
+        from gptme.llm._degeneration import _RepetitionDetector
+
+        det = _RepetitionDetector()
+        det.feed("```python\n" + "".join(f"{i:05d}\n" for i in range(1000)))
+        assert not det.feed("x = 1\n" * 334)
+        assert det.checks_performed == 1
+        assert not det.feed("x = 1\n" * 34)
+        assert det.feed("x = 1\n" * 34)
+
     def test_moderately_repetitive_code_does_not_trip(self):
         from gptme.llm._degeneration import _RepetitionDetector
 
         det = _RepetitionDetector()
-        code = "```python\n" + "".join(f"assert f({i}) == {i}\n" for i in range(300))
+        code = "```python\n" + "".join(f"assert f({i}) == {i}\n" for i in range(600))
         assert not self._feed_chunked(det, code + "```\n")
+        assert det.checks_performed > 0
 
     def test_long_unique_code_does_not_trip(self):
         from gptme.llm._degeneration import _RepetitionDetector
