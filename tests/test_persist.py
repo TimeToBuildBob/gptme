@@ -228,6 +228,30 @@ def test_apply_persist_warns_and_ignores_invalid_env():
     assert _apply_persist(ctx, param, "soon") is None
 
 
+def test_apply_persist_env_warning_is_silent_during_resilient_parsing(
+    monkeypatch, capsys
+):
+    """Shell completion parses with resilient_parsing; it must stay quiet.
+
+    The callback runs during completion. Before the ENVIRONMENT branch raised
+    BadParameter, which Click swallowed; now it echoes, so it needs its own
+    guard or every TAB press prints the warning to the prompt.
+    """
+    import click
+
+    from gptme.cli.persist_option import persist_option
+
+    @click.command()
+    @persist_option
+    def cmd() -> None:
+        pass
+
+    monkeypatch.setenv("GPTME_PERSIST", "soon")
+    with cmd.make_context("cmd", [], resilient_parsing=True):
+        pass
+    assert "ignoring invalid" not in capsys.readouterr().err
+
+
 def _manager(tmp_path, messages: list[Message]):
     from gptme.logmanager import LogManager
 

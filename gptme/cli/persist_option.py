@@ -26,10 +26,15 @@ def _apply_persist(ctx: click.Context, param: click.Parameter, value: str | None
             else None
         )
         if source is ParameterSource.ENVIRONMENT:
-            click.echo(
-                f"Warning: ignoring invalid {PERSIST_ENV}={value!r} ({e})",
-                err=True,
-            )
+            # Click runs callbacks during shell-completion parsing too. Before
+            # this branch existed the BadParameter raise was swallowed under
+            # resilient_parsing; keep completion silent now that we no longer
+            # raise. Only the real command invocation should warn.
+            if ctx is not None and not ctx.resilient_parsing:
+                click.echo(
+                    f"Warning: ignoring invalid {PERSIST_ENV}={value!r} ({e})",
+                    err=True,
+                )
             return None
         raise click.BadParameter(str(e)) from e
     os.environ[PERSIST_ENV] = value
