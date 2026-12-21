@@ -58,6 +58,7 @@ _WRAPPERS: dict[str, tuple[frozenset[str], int]] = {
 # Wrapper options that change the directory the wrapped command runs in.
 _CHDIR_OPTS = {"env": ("-C", "--chdir"), "sudo": ("-D", "--chdir")}
 _ENV_UNSET_OPTS = ("-u", "--unset")
+_PRIVILEGE_WRAPPERS = frozenset({"sudo", "doas"})
 _ASSIGNMENT_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$", re.DOTALL)
 _KEYWORDS = {"if", "then", "elif", "else", "while", "until", "do", "!", "{"}
 _QUOTING = str.maketrans("", "", "'\"\\")
@@ -312,13 +313,15 @@ def _is_env_split_string(opt: str) -> bool:
 
 def _strip_wrappers(
     argv: list[str],
-) -> tuple[list[str], dict[str, str], list[str], set[str], bool]:
+) -> tuple[list[str], dict[str, str], list[str], set[str], bool, bool]:
     """The command without leading assignments, keywords and wrappers.
 
     Also returns the ``NAME=value`` assignments passed over (``GIT_DIR=...
     git``, ``env GIT_DIR=... git``), the directories wrappers change into,
-    the variables ``env -u`` removes and whether ``env -i`` / ``env -``
-    cleared the inherited environment. Wrapper options are parsed with their
+    the variables ``env -u`` removes, whether ``env -i`` / ``env -`` cleared
+    the inherited environment and whether a ``sudo`` / ``doas`` wrapper was
+    passed (a word that merely *is* ``sudo``, such as a branch name, is not a
+    wrapper). Wrapper options are parsed with their
     arity, so an option value named ``git`` (``sudo -u git git ...``) is not
     mistaken for the wrapped command.
 
@@ -329,6 +332,7 @@ def _strip_wrappers(
     chdirs: list[str] = []
     unset: set[str] = set()
     clear = False
+    privileged = False
     i = 0
     while i < len(argv):
         word = argv[i]
@@ -344,6 +348,7 @@ def _strip_wrappers(
         if head not in _WRAPPERS:
             break
         with_arg, positionals = _WRAPPERS[head]
+        privileged = privileged or head in _PRIVILEGE_WRAPPERS
         chdir_opts = _CHDIR_OPTS.get(head, ())
         i += 1
         while i < len(argv) and argv[i].startswith("-"):
@@ -361,7 +366,7 @@ def _strip_wrappers(
                 clear = True
                 continue
             if is_env and _is_env_split_string(opt):
-                return argv[i - 1 :], env, chdirs, unset, clear
+                return argv[i - 1 :], env, chdirs, unset, clear, privileged
             name, value, i, cluster_i = _wrapper_option(opt, argv, i, with_arg)
             if is_env and (
                 cluster_i
@@ -391,7 +396,7 @@ def _strip_wrappers(
             if git_at is not None and not _ASSIGNMENT_RE.match(argv[i]):
                 if os.path.basename(argv[i]) not in _WRAPPERS:
                     i += git_at
-    return argv[i:], env, chdirs, unset, clear
+    return argv[i:], env, chdirs, unset, clear, privileged
 
 
 def _unresolvable(text: str) -> bool:
@@ -417,8 +422,13 @@ def _git_invocation(
     dirs: list[Path],
     env: Mapping[str, str] | None = None,
     seen: set[Path] | None = None,
-) -> tuple[list[Path], str | None, list[str], tuple[str, ...]]:
-    """Target directories, subcommand, its arguments and ``-c`` settings.
+) -> tuple[list[Path], str | None, list[str], tuple[str, ...], list[Path]]:
+    """Target directories, subcommand, its arguments, ``-c`` settings and repos.
+
+    The targets are every directory the command may touch (tree and
+    metadata). The repos are the ones whose own metadata it writes, which is
+    where the stash stack lives: with ``--git-dir`` that is the named
+    repository only, not the directory the command runs in.
 
     Each known directory a ``-C`` chain passes through is added to *seen*.
     """
@@ -462,6 +472,7 @@ def _git_invocation(
     sub = argv[i] if i < len(argv) else None
     args = argv[i + 1 :]
     targets: list[Path] = []
+    repos: list[Path] = []
     for base in dirs:
         repo = base
         for c_path in c_paths:  # -C options chain, as in git
@@ -472,15 +483,17 @@ def _git_invocation(
         # inside its .git too); --work-tree only adds the tree it touches.
         if git_dir is not None:
             targets.append(_resolve(git_dir, repo))
+            repos.append(targets[-1])
             if work_tree is None:
                 # Explicit metadata without a work tree makes cwd the tree
                 # by default; core.worktree may override it. Check both.
                 targets.append(repo)
         else:
             targets.append(repo)
+            repos.append(repo)
         if work_tree is not None:
             targets.append(_resolve(work_tree, repo))
-    return targets, sub, args, tuple(configs)
+    return targets, sub, args, tuple(configs), repos
 
 
 def _split_args(
@@ -576,7 +589,7 @@ _BROAD_STAGING = {_BROAD_STAGING_ADD, _BROAD_STAGING_COMMIT}
 
 
 _AUTOSTASH_CONFIG_RE = re.compile(
-    r"^(?:rebase|merge)\.autostash(?:=(?:true|yes|on|1))?$", re.IGNORECASE
+    r"^(rebase|merge)\.autostash(?:=(?:true|yes|on|1))?$", re.IGNORECASE
 )
 _AUTOSTASH_OFF_RE = re.compile(
     r"^(rebase|merge)\.autostash=(?:false|no|off|0)$", re.IGNORECASE
@@ -594,37 +607,45 @@ def _autostash_flag(longs: list[str]) -> bool | None:
     return state
 
 
+def _pull_rebasing(args: list[str]) -> bool | None:
+    """Whether ``git pull`` is told to rebase (last option wins), else ``None``.
+
+    ``None`` leaves it to ``pull.rebase``, which is not read here.
+    """
+    rebasing: bool | None = None
+    for a in args:
+        if a == "--":
+            break
+        if a in ("-r", "--rebase"):
+            rebasing = True
+        elif a == "--no-rebase":
+            rebasing = False
+        elif a.startswith("--rebase="):
+            rebasing = a.split("=", 1)[1] not in ("false", "no")
+    return rebasing
+
+
+def _autostash_keys(sub: str, args: list[str]) -> tuple[str, ...]:
+    """The config keys (``rebase`` / ``merge``) that autostash *sub* reads.
+
+    ``pull --rebase`` runs ``git rebase``, so only ``rebase.autoStash``
+    counts; ``pull --no-rebase`` and ``merge`` read ``merge.autoStash``. A
+    plain ``pull`` follows ``pull.rebase``, so either may apply.
+    """
+    if sub == "rebase":
+        return ("rebase",)
+    if sub == "merge":
+        return ("merge",)
+    rebasing = _pull_rebasing(args)
+    if rebasing is None:
+        return ("rebase", "merge")
+    return ("rebase",) if rebasing else ("merge",)
+
+
 def _autostash_overridden_off(sub: str, args: list[str], configs: tuple) -> bool:
     """Whether ``-c ...autoStash=false`` disables every autostash key *sub* reads."""
     off = {m.group(1).lower() for c in configs if (m := _AUTOSTASH_OFF_RE.match(c))}
-    if sub == "rebase":
-        rebasing = True
-    elif sub == "pull":
-        rebasing = False
-        for a in args:
-            if a == "--":
-                break
-            if a in ("-r", "--rebase") or (
-                a.startswith("--rebase=") and a.split("=", 1)[1] not in ("false", "no")
-            ):
-                rebasing = True
-            elif a == "--no-rebase" or (
-                a.startswith("--rebase=") and a.split("=", 1)[1] in ("false", "no")
-            ):
-                rebasing = False
-    else:
-        rebasing = False
-    needed = (
-        {"rebase"}
-        if rebasing
-        else {"merge"}
-        if sub == "merge"
-        else {
-            "rebase",
-            "merge",
-        }
-    )
-    return needed <= off
+    return set(_autostash_keys(sub, args)) <= off
 
 
 # Options that take a value, per subcommand: (short letters, long names,
@@ -765,9 +786,13 @@ def _classify(
     if sub in ("pull", "rebase", "merge"):
         longs, _p, _s = _split_args(args)
         cli_autostash = _autostash_flag(longs)
+        keys = _autostash_keys(sub, args)
         if cli_autostash is True or (
             cli_autostash is None
-            and any(_AUTOSTASH_CONFIG_RE.match(c) for c in configs)
+            and any(
+                (m := _AUTOSTASH_CONFIG_RE.match(c)) and m.group(1).lower() in keys
+                for c in configs
+            )
         ):
             return "git pull/rebase/merge --autostash", False
         return None, False
@@ -892,6 +917,9 @@ _DESTRUCTIVE_WORDS = re.compile(
 )
 
 
+_STAGING_WORDS = re.compile(r"\bgit\b.*\b(add|commit)\b", re.DOTALL)
+
+
 def detect(
     command: str,
     cwd: Path,
@@ -910,8 +938,13 @@ def detect(
     tokens = tokenize(command)
     if tokens is None:
         # Only where the guard applies: unmarked repos keep their contract.
-        guarded = shared_checkout(cwd) or stash_stack_shared(cwd)
-        if guarded and _DESTRUCTIVE_WORDS.search(command):
+        # Bash runs the lines before a syntax error, so a multi-line command
+        # could stage or reset before it fails.
+        guarded = (
+            (shared_checkout(cwd) or stash_stack_shared(cwd))
+            and _DESTRUCTIVE_WORDS.search(command)
+        ) or (_STAGING_WORDS.search(command) and broad_staging(cwd))
+        if guarded:
             return UNPARSED, (
                 "Blocked: the command could not be tokenized (unbalanced "
                 "quotes?), so the guard cannot check its git invocations."
@@ -936,6 +969,9 @@ def detect(
     # Repos created by `git init` earlier in this command (only when the init
     # ran in a single known directory): their initial import may stage broadly.
     fresh: set[Path] = set()
+    # The ones whose `git init` followed `&&`: they stay fresh only while the
+    # `&&` chain continues, as `cd x && git init; git add -A` may skip the init.
+    chained: set[Path] = set()
     # Repos created and then potentially committed earlier in this string do
     # not exist on disk yet, so the real broad-staging predicate cannot see them.
     committed: set[Path] = set()
@@ -971,6 +1007,9 @@ def detect(
                     scopes.pop()
                 )
             previous = separator
+            if separator != "&&":
+                fresh -= chained
+                chained.clear()
             if separator and separator != "&&" and fallback:
                 dirs = list(dict.fromkeys(dirs + fallback))
                 fallback = []
@@ -992,11 +1031,12 @@ def detect(
         skipped_cd = previous == "||" or block_depth > 0
         in_pipeline = previous == "|" or separator == "|"
         backgrounded = separator == "&"
+        previous_sep = previous
+        conditional_block = raw0 in ("then", "else", "elif", "do") or block_depth > 0
         previous = separator
-        privilege_wrapper = any(
-            os.path.basename(word) in ("sudo", "doas") for word in argv
+        argv, prefix_env, chdirs, unset, clear, privilege_wrapper = _strip_wrappers(
+            argv
         )
-        argv, prefix_env, chdirs, unset, clear = _strip_wrappers(argv)
         if argv and _is_env_split_string(argv[0]):
             # env has its own quoting for that string. Do not model it.
             if any("git" in w.translate(_QUOTING) for w in argv):
@@ -1059,7 +1099,7 @@ def detect(
                     if clear
                     else {k: v for k, v in env_state.items() if k not in unset}
                 )
-                targets, sub, args, configs = _git_invocation(
+                targets, sub, args, configs, repos = _git_invocation(
                     argv, here, {**inherited, **prefix_env}, seen
                 )
                 base = next((t for t in targets if t != UNKNOWN_DIR), None)
@@ -1081,8 +1121,17 @@ def detect(
                     # An existing directory inside a guarded repo doesn't
                     # either: the init may never run (`git rev-parse ||
                     # git init`), and then the add goes to the outer repo.
+                    # The init also has to be sure to run before the add: not in
+                    # a block, after `||` or in the background, and when it
+                    # follows `&&` the chain must continue into the add.
+                    certain = (
+                        not conditional_block
+                        and previous_sep != "||"
+                        and not backgrounded
+                    )
                     if (
-                        created != UNKNOWN_DIR
+                        certain
+                        and created != UNKNOWN_DIR
                         and "--help" not in init_longs
                         and "h" not in init_shorts
                         and not os.path.lexists(created / ".git")
@@ -1092,6 +1141,8 @@ def detect(
                         )
                     ):
                         fresh.add(created)
+                        if previous_sep == "&&":
+                            chained.add(created)
                 # A failed cd can leave several possible repositories. A
                 # relative path may cover the whole tree in any one of them.
                 classifications = [
@@ -1117,6 +1168,7 @@ def detect(
                     and _autostash_flag(_split_args(args)[0]) is not False
                     and not _autostash_overridden_off(sub, args, configs)
                 ):
+                    keys = _autostash_keys(sub, args)
                     # Config autostash produces no `_classify` rule. Fail closed
                     # when the target repo cannot be determined; otherwise ask
                     # the repo whether autostash is on.
@@ -1133,7 +1185,9 @@ def detect(
                             )
                     else:
                         for target in targets:
-                            if shared_checkout(target) and autostash(target, sub):
+                            if shared_checkout(target) and autostash(
+                                target, keys[0] if len(keys) == 1 else sub
+                            ):
                                 return SHARED_CHECKOUT, _shared_reason(
                                     f"git {sub} (autostash enabled in config)",
                                     target,
@@ -1168,9 +1222,12 @@ def detect(
                             ):
                                 return BROAD_STAGING, _staging_reason(rule, target)
                     if stack_write:
-                        for target in targets:
-                            if stash_stack_shared(target):
+                        for target in repos:
+                            if target != UNKNOWN_DIR and stash_stack_shared(target):
                                 return STASH_STACK, _stack_reason(target)
+        if separator != "&&":
+            fresh -= chained
+            chained.clear()
         if separator and separator != "&&" and fallback:
             dirs = list(dict.fromkeys(dirs + fallback))
             fallback = []

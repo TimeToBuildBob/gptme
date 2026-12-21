@@ -104,7 +104,7 @@ def detect(
         "! git add -A",
         "{ git clean -fd; }",
         "git -c rebase.autoStash=true pull",
-        "git -c merge.autostash pull --rebase",
+        "git -c rebase.autostash pull --rebase",
         "git add -A >/dev/null 2>&1",
         "cat <<'EOF' > note.txt\nharmless\nEOF\ngit reset --hard",
         "git checkout main .",
@@ -250,6 +250,26 @@ def test_broad_staging_predicate(tmp_path, monkeypatch):
     assert guard.detect("git add -A", repo) is None
 
 
+def test_unborn_head_with_commits_elsewhere_is_not_an_initial_import(
+    tmp_path, monkeypatch
+):
+    # `git init` + `git add .` is exempt only when the repo has no commits at
+    # all. An unborn HEAD (fresh orphan branch) in a repo with history is not.
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    repo = _repo_with_history(tmp_path)
+    _git("checkout", "-q", "--orphan", "fresh", cwd=repo)
+    head = subprocess.run(
+        ["git", "rev-parse", "--verify", "-q", "HEAD"],
+        cwd=repo,
+        capture_output=True,
+        check=False,
+    )
+    assert head.returncode != 0  # HEAD really is unborn
+    assert guard.broad_staging_guarded(repo) is True
+    assert guard.detect("git add -A", repo) is not None
+
+
 def _repo_with_history(tmp_path: Path) -> Path:
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -389,6 +409,40 @@ def test_git_init_in_the_same_command_allows_the_initial_import():
         detect(f"git init {new} && git add -A", cwd=OTHER, broad_staging=True)
         is not None
     )
+
+
+@pytest.mark.parametrize(
+    "template",
+    [
+        "test -d {new} && git init {new}; git -C {new} add -A",
+        "[ -d {new} ] || git init {new}; git -C {new} add -A",
+        "if true; then git init {new}; fi; git -C {new} add -A",
+        "if true; then git init {new} && git -C {new} add -A; fi",
+        "git init {new} & git -C {new} add -A",
+        "true && git init {new} && echo ok; git -C {new} add -A",
+        "true && git init {new} | cat; git -C {new} add -A",
+    ],
+)
+def test_conditional_git_init_does_not_allow_the_initial_import(template):
+    new = OTHER / "new"
+    command = template.format(new=new)
+    assert detect(command, cwd=OTHER, broad_staging=True) is not None
+
+
+@pytest.mark.parametrize(
+    "template",
+    [
+        "git init {new}; git -C {new} add -A",
+        "git init {new} && git -C {new} add -A",
+        "mkdir -p {new}; git init {new} && git -C {new} add -A",
+        "true && git init {new} && git -C {new} add -A",
+        "mkdir {new} && cd {new} && git init && git add .",
+    ],
+)
+def test_certain_git_init_allows_the_initial_import(template):
+    new = OTHER / "new"
+    command = template.format(new=new)
+    assert detect(command, cwd=OTHER, broad_staging=True) is None
 
 
 def test_git_dash_c_targets_the_named_repo():
@@ -586,6 +640,17 @@ def test_untokenizable_destructive_command_fails_closed_where_guarded():
         # An unmarked repo without linked worktrees keeps its contract.
         assert detect(command, cwd=OTHER) is None
     assert detect("echo 'unbalanced", cwd=SHARED) is None
+
+
+def test_untokenizable_staging_command_fails_closed_in_a_guarded_repo():
+    # Bash runs the lines before the syntax error, so the first one may stage.
+    for command in ("git add -A\necho 'oops", "git commit -am x 'oops"):
+        reason = detect(command, cwd=OTHER, broad_staging=True)
+        assert reason is not None and "could not be tokenized" in reason
+        # Not a guarded repo (unborn, or opted out): nothing to protect.
+        assert detect(command, cwd=OTHER) is None
+    assert detect("echo 'unbalanced", cwd=OTHER, broad_staging=True) is None
+    assert detect("git status 'oops", cwd=OTHER, broad_staging=True) is None
 
 
 def test_autostash_enabled_in_config_is_caught():
@@ -1368,3 +1433,132 @@ def test_env_split_string_check_allows_other_commands(command: str) -> None:
 @pytest.mark.parametrize("skipped", ["X=1", "env -S 'ls -la'"])
 def test_failed_cd_fallback_survives_a_commandless_segment(skipped: str) -> None:
     assert detect(f"cd /repo/other && {skipped}; git reset --hard") is not None
+
+
+def _sudo_arg_detect(command: str):
+    return git.detect(
+        command,
+        SHARED,
+        shared_checkout=lambda p: p == SHARED,
+        stash_stack_shared=lambda p: False,
+        broad_staging=lambda p: False,
+    )
+
+
+@pytest.mark.parametrize("name", ["sudo", "doas", "/usr/bin/sudo"])
+def test_privilege_wrapper_name_as_plain_argument_is_not_a_wrapper(name: str) -> None:
+    # A branch named `sudo` is not a wrapper, so the repo env stays verified.
+    env = f"export GIT_DIR={OTHER}/.git; export GIT_WORK_TREE={OTHER}; "
+    assert _sudo_arg_detect(f"{env}git restore --source {name} .") is None
+    assert _sudo_arg_detect(f"{env}git checkout -b {name}") is None
+    # The real wrapper still fails closed, also behind other wrappers.
+    for wrapper in ("sudo", "doas", "timeout 5 sudo", "sudo -u git", "nice sudo"):
+        assert _sudo_arg_detect(f"{env}{wrapper} git restore .") is not None
+
+
+def _stash_detect(command: str, shared: set[Path]):
+    linked = Path("/repo/linked")
+    return git.detect(
+        command,
+        linked,
+        shared_checkout=lambda p: False,
+        stash_stack_shared=lambda p: p in shared,
+        broad_staging=lambda p: False,
+    )
+
+
+def test_git_dir_stash_checks_only_the_named_repos_stack() -> None:
+    linked = Path("/repo/linked")
+    other_git = Path("/repo/other/.git")
+    # cwd is a linked worktree, but the stash goes to the other repo.
+    assert _stash_detect(f"git --git-dir={other_git} stash clear", {linked}) is None
+    assert _stash_detect(f"GIT_DIR={other_git} git stash", {linked}) is None
+    # Plain stash here, and a stash into a repo with linked worktrees, still deny.
+    assert _stash_detect("git stash clear", {linked}) is not None
+    assert _stash_detect(f"git --git-dir={other_git} stash clear", {other_git})
+    # An explicit work tree does not change where the stash lives.
+    assert (
+        _stash_detect(
+            f"git --git-dir={other_git} --work-tree=/repo/other stash", {linked}
+        )
+        is None
+    )
+
+
+def _autostash_detect(command: str, config_on: set[str]):
+    # `config_on` are the autoStash keys the repo config enables.
+    keys = {"rebase": {"rebase"}, "merge": {"merge"}, "pull": {"rebase", "merge"}}
+    return git.detect(
+        command,
+        SHARED,
+        shared_checkout=lambda p: p == SHARED,
+        stash_stack_shared=lambda p: False,
+        autostash=lambda p, sub: bool(keys[sub] & config_on),
+        broad_staging=lambda p: False,
+    )
+
+
+@pytest.mark.parametrize(
+    ("command", "config_on", "denied"),
+    [
+        # pull --rebase runs rebase, which ignores merge.autoStash.
+        ("git pull --rebase", {"merge"}, False),
+        ("git -c merge.autostash=false pull --rebase", {"merge"}, False),
+        ("git -c merge.autostash pull --rebase", set(), False),
+        ("git pull --rebase", {"rebase"}, True),
+        ("git -c rebase.autostash pull --rebase", set(), True),
+        ("git -c rebase.autostash=false pull --rebase", {"rebase"}, False),
+        # A merging pull reads merge.autoStash only.
+        ("git pull --no-rebase", {"rebase"}, False),
+        ("git pull --no-rebase", {"merge"}, True),
+        ("git -c merge.autostash=false pull --no-rebase", {"merge"}, False),
+        ("git pull --rebase --no-rebase", {"merge"}, True),
+        # A plain pull follows pull.rebase, which is unknown: either key counts.
+        ("git pull", {"rebase"}, True),
+        ("git pull", {"merge"}, True),
+        ("git -c merge.autostash=false pull", {"merge", "rebase"}, True),
+        (
+            "git -c merge.autostash=false -c rebase.autostash=false pull",
+            {"merge"},
+            False,
+        ),
+        # rebase and merge each read their own key.
+        ("git rebase origin/master", {"merge"}, False),
+        ("git merge feature", {"rebase"}, False),
+        ("git -c rebase.autostash merge feature", set(), False),
+        ("git -c merge.autostash merge feature", set(), True),
+    ],
+)
+def test_autostash_follows_the_key_the_subcommand_reads(
+    command: str, config_on: set[str], denied: bool
+) -> None:
+    assert (_autostash_detect(command, config_on) is not None) is denied
+
+
+def test_autostash_key_selection_against_real_git_config(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git("init", "-q", cwd=repo)
+    _git("config", "safety.sharedCheckout", "true", cwd=repo)
+    _git("config", "merge.autoStash", "true", cwd=repo)
+    # pull --rebase uses rebase.autoStash, which is unset here.
+    assert git.detect("git pull --rebase", repo) is None
+    assert git.detect("git pull --no-rebase", repo) is not None
+    assert git.detect("git pull", repo) is not None
+
+
+@pytest.mark.parametrize(
+    "path", ["src/*", "./src/*", "src/**", "**/foo.py", "*.py", "docs/*/index.md"]
+)
+def test_scoped_globs_are_not_whole_tree(path: str) -> None:
+    # Only a glob made of nothing but wildcards and slashes covers every file.
+    assert git._whole_tree([path]) is False
+    for sub in ("add", "restore", "checkout"):
+        assert detect(f"git {sub} -- '{path}'", cwd=OTHER, broad_staging=True) is None
+
+
+@pytest.mark.parametrize("path", ["*", "**", "*/*", "**/*", "./*"])
+def test_wildcard_only_globs_are_whole_tree(path: str) -> None:
+    assert git._whole_tree([path]) is True

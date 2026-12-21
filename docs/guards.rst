@@ -23,7 +23,10 @@ Rules
    * - ``git-broad-staging``
      - ``git add -A``/``-u``/``.`` and ``git commit -a`` in every repo with at
        least one commit. Opt a repo out with
-       ``git config safety.allowBroadStaging true``.
+       ``git config safety.allowBroadStaging true``. A ``git init`` that is sure
+       to run before the add (``git init && git add .``) is the initial import
+       and is allowed; one behind ``||``, in an ``if``, in the background, or
+       followed by ``;`` before the add is not.
    * - ``git-shared-checkout``
      - Whole-tree operations (``stash``, ``reset``, ``reset --hard``,
        ``clean -f``, ``checkout .``, ...) in repos with
@@ -35,7 +38,9 @@ Rules
        including ``GIT_DIR``/``GIT_WORK_TREE`` set by a variable, wrapper, or a
        conditional/name-only export. Literal ``export GIT_DIR=/path``, prefix
        ``GIT_DIR=/path git ...``, and ``git --git-dir=/path`` are followed.
-       ``env -S`` / ``--split-string`` around git is also denied.
+       ``env -S`` / ``--split-string`` around git is also denied, and so is a
+       command that cannot be tokenized (unbalanced quotes) when it mentions
+       ``git add``/``git commit`` in a repo where broad staging is guarded.
    * - ``gh-body-quoting``
      - ``gh`` commands whose text the shell would expand, and ``gh`` commands
        using redirections, substitutions or wrappers. Use single quotes or
