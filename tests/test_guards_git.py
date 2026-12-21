@@ -1409,6 +1409,8 @@ def test_separate_git_dir_marker_recognized(tmp_path: Path) -> None:
         "env --split 'git reset --hard'",
         "sudo env -S 'git reset --hard'",
         "env -S 'g\"i\"t reset --hard'",
+        "env -S 'echo hi' git reset --hard",
+        "env -S 'echo hi' /usr/bin/git reset --hard",
     ],
 )
 def test_env_split_string_running_git_is_unverifiable(command: str) -> None:
@@ -1421,6 +1423,8 @@ def test_env_split_string_running_git_is_unverifiable(command: str) -> None:
     "command",
     [
         "env -S 'ls -la'",
+        "env -S 'python -m pytest' tests/test_guards_git.py",
+        "env -S 'python -m pytest' tests/git_helpers.py",
         "env -u S git status",
         "env -uSSH_AUTH_SOCK git status",
         "env git commit -S -m wip owned.py",

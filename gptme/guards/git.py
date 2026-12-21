@@ -62,6 +62,7 @@ _PRIVILEGE_WRAPPERS = frozenset({"sudo", "doas"})
 _ASSIGNMENT_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$", re.DOTALL)
 _KEYWORDS = {"if", "then", "elif", "else", "while", "until", "do", "!", "{"}
 _QUOTING = str.maketrans("", "", "'\"\\")
+_GIT_WORD_RE = re.compile(r"(?<![\w.-])git(?![\w.-])")
 
 
 _REPO_ENV = ("GIT_DIR", "GIT_WORK_TREE")
@@ -1039,7 +1040,11 @@ def detect(
         )
         if argv and _is_env_split_string(argv[0]):
             # env has its own quoting for that string. Do not model it.
-            if any("git" in w.translate(_QUOTING) for w in argv):
+            # argv[0] embeds the split string (`-S'git ...'`); a later word
+            # only counts when it names git, not a path like `test_git.py`.
+            if "git" in argv[0].translate(_QUOTING) or any(
+                _GIT_WORD_RE.search(w.translate(_QUOTING)) for w in argv[1:]
+            ):
                 return UNPARSED, (
                     "Blocked: `env -S` / `--split-string` carries the git command "
                     "inside one string, so the guard cannot check it (fail "
