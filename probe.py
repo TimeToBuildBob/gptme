@@ -232,7 +232,8 @@ class Term:
 
 
 def mock(blocks):
-    return "\n\n".join(f"{F}{a}\n{b}\n{F}" for a, b in blocks + [("complete", "")])
+    # the text first: mock/echo puts "Echo: " in front, which would break the first fence
+    return "go\n\n" + "\n\n".join(f"{F}{a}\n{b}\n{F}" for a, b in blocks + [("complete", "")])
 
 
 def basics(ver, log):
@@ -382,8 +383,22 @@ def files(ver, log):
     t.key("\r")
     t.show("sent", 15)
     sent("ctrl-v image", "Q7 look")
+    # Excel, Numbers and Word copy text and a picture of it; Cmd+V reaches gptme as a bracketed paste
+    script = f'set the clipboard to {{«class PNGf»:(read (POSIX file "{shot}") as «class PNGf»), string:"CELLTEXT"}}'
+    log("osascript both", subprocess.run(["osascript", "-e", script], capture_output=True), subprocess.run(["pbpaste"], capture_output=True).stdout)
+    t.key("Q8 sum \x1b[200~CELLTEXT\x1b[201~")
+    t.show("cmd-v with text and picture on the clipboard", 8)
+    t.key("\r")
+    t.show("sent", 15)
+    sent("cmd-v text+picture", "Q8 sum")
     t.line("/exit", wait=10)
     t.end()
+    # an external drive as most people have it: exFAT, everything mode 777
+    dmg = e["HOME"] + "/x.dmg"
+    sh(log, e, f"hdiutil create -quiet -size 40m -fs ExFAT -volname STICK{ver} {dmg}; hdiutil attach -quiet {dmg}; mkdir /Volumes/STICK{ver}/proj; ls -ld /Volumes/STICK{ver}/proj")
+    Path(e["HOME"], "q.txt").write_text(mock([("save new.py", "print(1)"), ("shell", "echo x > old.txt; ls -la"), ("save old.txt", "y")]))
+    sh(log, e, 'gptme -n --no-stream --tool-format markdown -m mock/echo "$(cat ~/q.txt)"', cwd=f"/Volumes/STICK{ver}/proj", tail=5000)
+    subprocess.run(["hdiutil", "detach", "-force", f"/Volumes/STICK{ver}"], capture_output=True)
 
 
 def service(ver, log):
