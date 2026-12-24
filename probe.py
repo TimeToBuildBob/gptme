@@ -23,6 +23,17 @@ from ApplicationServices import (
     AXUIElementCreateApplication,
     AXUIElementPerformAction,
     AXUIElementSetAttributeValue,
+    AXValueGetValue,
+    kAXValueCGPointType,
+    kAXValueCGSizeType,
+)
+from Quartz import (
+    CGEventCreateMouseEvent,
+    CGEventPost,
+    kCGEventLeftMouseDown,
+    kCGEventLeftMouseUp,
+    kCGEventMouseMoved,
+    kCGHIDEventTap,
 )
 
 if os.environ.get("GITHUB_ACTIONS") != "true":
@@ -277,6 +288,24 @@ class App:
         )
         return rc == 0
 
+    def click(self, e):
+        """A real mouse click in the middle of *e*."""
+        _, pos = AXValueGetValue(attr(e, "AXPosition"), kAXValueCGPointType, None)
+        _, size = AXValueGetValue(attr(e, "AXSize"), kAXValueCGSizeType, None)
+        at = (pos.x + size.width / 2, pos.y + size.height / 2)
+        self.front()
+        for kind in (kCGEventMouseMoved, kCGEventLeftMouseDown, kCGEventLeftMouseUp):
+            CGEventPost(kCGHIDEventTap, CGEventCreateMouseEvent(None, kind, at, 0))
+            time.sleep(0.1)
+        print("clicked", at)
+
+    def chat_text(self):
+        """Text inside the chat pane only, without the sidebar previews."""
+        for e, _, _, ls in self.nodes():
+            if "Chat content" in ls:
+                return "\n".join(self.inner(e))
+        return ""
+
     def shot(self, name, tree=False):
         self.n += 1
         base = f"shots/{self.tag}-{self.n:02}-{name}"
@@ -523,25 +552,33 @@ def main():
             if "RECEIPT-APPEND" in f.read_text()
         ]
         print("append conversation", conv)
-        name = Path(conv[0], "config.toml").read_text()
-        print("config", name[:300])
-        # The sidebar row is one checkbox-like element whose text holds the last message.
+        # The row's accessibility press only selects it, so click it like a user would.
         row = next(
             e
-            for e, _, r, ls in c.nodes()
-            if r == "AXCheckBox" and any("append receipt-append.txt" in x for x in ls)
+            for e, _, role, ls in c.nodes()
+            if role == "AXCheckBox"
+            and any("append receipt-append.txt" in x for x in ls)
         )
-        print("row", label(row), "rc", AXUIElementPerformAction(row, "AXPress"))
+        name = label(row)[0].split(" Star conversation")[0]
+        c.click(row)
         time.sleep(6)
         c.shot("reopened", tree=True)
+        chat = c.chat_text()
+        titles = [attr(w, "AXTitle") for w in c.windows()]
+        print("row", name, "titles", titles, "chat", chat[:400])
         check(
             "second: conversation reopens with its history",
-            "RECEIPT-APPEND" in c.text(),
+            f"gptme - {name}" in titles and "Echo: Check the log." in chat,
         )
+        log = conv[0] / "conversation.jsonl"
         c.send("resume-check")
-        ok = c.wait(lambda: "Echo: resume-check" in c.text(), 30)
+        ok = c.wait(lambda: "Echo: resume-check" in log.read_text(), 30)
+        time.sleep(3)
         c.shot("followup")
-        check("second: follow-up is answered", ok)
+        check(
+            "second: follow-up is answered in the same conversation",
+            ok and "Echo: resume-check" in c.chat_text(),
+        )
         check(
             "second: effect not repeated",
             lines("receipt-append.txt") == ["RECEIPT-APPEND"],
