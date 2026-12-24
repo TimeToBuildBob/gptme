@@ -13,7 +13,7 @@ while [ $SECONDS -lt $end ]; do
     echo "exit $?" >> out/run.log
     rm -rf /tmp/pub; mkdir /tmp/pub; cp -R out/. /tmp/pub/; echo "$sha" > /tmp/pub/SHA
     (cd /tmp/pub && git init -q -b out && git add . && git -c user.name=probe -c user.email=probe@localhost commit -qm "run $n" \
-      && git push -qf "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" "out:scratch/macwalk-d714-out")
+      && git push -qf "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" "out:$GITHUB_REF_NAME-out")
   fi
   sleep 5
 done
