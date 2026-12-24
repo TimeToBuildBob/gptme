@@ -523,15 +523,16 @@ def main():
             if "RECEIPT-APPEND" in f.read_text()
         ]
         print("append conversation", conv)
-        c.front()
-        osa('tell application "System Events" to keystroke "k" using command down')
-        time.sleep(2)
-        c.shot("palette", tree=True)
-        osa('tell application "System Events" to keystroke "Check the log"')
-        time.sleep(3)
-        c.shot("palette-search", tree=True)
-        osa('tell application "System Events" to key code 36')
-        time.sleep(5)
+        name = Path(conv[0], "config.toml").read_text()
+        print("config", name[:300])
+        # The sidebar row is one checkbox-like element whose text holds the last message.
+        row = next(
+            e
+            for e, _, r, ls in c.nodes()
+            if r == "AXCheckBox" and any("append receipt-append.txt" in x for x in ls)
+        )
+        print("row", label(row), "rc", AXUIElementPerformAction(row, "AXPress"))
+        time.sleep(6)
         c.shot("reopened", tree=True)
         check(
             "second: conversation reopens with its history",
