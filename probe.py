@@ -132,6 +132,38 @@ def install():
     sh("xattr", "-dr", "com.apple.quarantine", str(APP))
 
 
+def prompts(press=None):
+    """System permission dialogs; answers them with *press* when given."""
+    seen = []
+    for p in psutil.process_iter(["pid", "name"]):
+        if p.info["name"] not in ("UserNotificationCenter", "CoreServicesUIAgent"):
+            continue
+        stack = list(
+            attr(AXUIElementCreateApplication(p.info["pid"]), "AXWindows") or []
+        )
+        buttons = []
+        while stack:
+            e = stack.pop()
+            ls = label(e)
+            if attr(e, "AXRole") == "AXButton":
+                buttons.append((e, ls))
+            elif ls:
+                seen += ls
+            stack += list(attr(e, "AXChildren") or [])
+        for e, ls in buttons:
+            if press and press in [x.replace("\u2019", "'") for x in ls]:
+                print(
+                    "prompt",
+                    seen,
+                    "->",
+                    press,
+                    "rc",
+                    AXUIElementPerformAction(e, "AXPress"),
+                )
+                time.sleep(1)
+    return seen
+
+
 def attr(e, a):
     err, v = AXUIElementCopyAttributeValue(e, a, None)
     return v if err == 0 else None
@@ -367,13 +399,50 @@ def step(name, fn):
         check(name, False, traceback.format_exc()[-900:])
 
 
+def startup(a, t=90):
+    """What the window says while the bundled server boots, and which prompts appear."""
+    last, healthy, asked = None, None, []
+    while time.time() - a.t0 < t:
+        now = time.time() - a.t0
+        if healthy is None:
+            try:
+                url = "http://127.0.0.1:5700/api/v2/server/health"
+                urllib.request.urlopen(url, timeout=0.5)
+                healthy = now
+                print(f"{a.tag} {now:.1f}s server healthy")
+            except Exception:
+                pass
+        seen = prompts()
+        if seen:
+            asked.append((round(now, 1), seen))
+            sh("screencapture", "-x", f"shots/{a.tag}-prompt-{len(asked)}.png")
+            prompts("Don't Allow")
+        body = a.text()
+        state = (
+            "failed-to-start"
+            if "failed to start" in body
+            else "disconnected"
+            if "No gptme server connected" in body
+            else "other"
+        )
+        if state != last:
+            print(f"{a.tag} {now:.1f}s ui={state}")
+            last = state
+        if healthy and now > healthy + 12:
+            break
+        time.sleep(0.3)
+    check(f"{a.tag}: bundled server starts", healthy is not None, f"{healthy}")
+    check(f"{a.tag}: no system permission prompt", not asked, str(asked))
+    a.front()
+
+
 def main():
     print("AX trusted", AXIsProcessTrusted(), sh("sw_vers")[1].replace("\n", " "))
     reset()
     install()
     a = App("first")
     a.shot("launch", tree=True)
-    check("first: bundled server starts", a.server())
+    step("startup", lambda: startup(a))
     step("wizard", a.wizard)
     a.shot("ready", tree=True)
 
@@ -443,8 +512,7 @@ def main():
     step("close", lambda: a.close("button"))
 
     c = App("second")
-    check("second: bundled server starts", c.server())
-    time.sleep(6)
+    step("startup", lambda: startup(c))
     c.shot("start", tree=True)
 
     def reopen():
@@ -459,7 +527,7 @@ def main():
         osa('tell application "System Events" to keystroke "k" using command down')
         time.sleep(2)
         c.shot("palette", tree=True)
-        osa('tell application "System Events" to keystroke "receipt-append"')
+        osa('tell application "System Events" to keystroke "Check the log"')
         time.sleep(3)
         c.shot("palette-search", tree=True)
         osa('tell application "System Events" to key code 36')
