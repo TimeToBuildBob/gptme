@@ -1,0 +1,35 @@
+name: windows walk c375
+on: push
+permissions:
+  contents: read
+jobs:
+  walk:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [master, combined]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: install
+        shell: pwsh
+        run: |
+          python -m pip install -q pywinpty uv
+          if ("${{ matrix.target }}" -eq "master") {
+            git clone -q https://github.com/gptme/gptme "$env:RUNNER_TEMP\src"
+            cd "$env:RUNNER_TEMP\src"; git checkout -q c757b2f832
+          }
+          git log --oneline -1
+          uv tool install ".[server]"
+          "$env:USERPROFILE\.local\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+      - name: watch-pid
+        shell: pwsh
+        run: python probe_watch.py
+      - name: walk
+        if: always()
+        shell: pwsh
+        run: python probe.py
