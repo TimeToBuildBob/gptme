@@ -1,0 +1,33 @@
+# Scratch: a first user's walk through gptme in a macOS terminal. Not for merging.
+name: macos walk
+on:
+  push:
+    paths: ['.github/workflows/**']
+permissions:
+  contents: write
+jobs:
+  install:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash install.sh
+  walk:
+    runs-on: macos-latest
+    timeout-minutes: 50
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install release, master, and the probe's own tools
+        run: |
+          sw_vers; uname -m; /bin/bash --version | head -1; zsh --version; /usr/bin/python3 --version
+          which -a uv pipx brew python3 || true
+          which uv || brew install -q uv
+          (UV_TOOL_DIR=/tmp/gi/rel UV_TOOL_BIN_DIR=/tmp/gi/rel-bin uv tool install -q --python 3.12 'gptme[server,tui]'; echo rel $?) &
+          (UV_TOOL_DIR=/tmp/gi/mas UV_TOOL_BIN_DIR=/tmp/gi/mas-bin uv tool install -q --python 3.12 'gptme[server,tui] @ git+https://github.com/gptme/gptme.git'; echo mas $?) &
+          (uv venv -q --python 3.12 /tmp/venv && uv pip install -q --python /tmp/venv/bin/python pyte playwright && /tmp/venv/bin/playwright install webkit; echo venv $?) &
+          (which tmux || brew install -q tmux) &
+          wait
+          ls /tmp/gi/*-bin
+      - run: bash loop.sh
