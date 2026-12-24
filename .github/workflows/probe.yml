@@ -1,0 +1,34 @@
+# Scratch: macOS desktop journey for gptme/gptme#6555. Not for merging.
+name: probe-macos-desktop
+on:
+  push:
+    paths: ['.github/workflows/**']
+permissions:
+  contents: write
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [macos-latest, macos-15]
+    runs-on: ${{ matrix.image }}
+    timeout-minutes: 50
+    env:
+      GH_TOKEN: ${{ github.token }}
+      IMG: ${{ matrix.image }}
+      VER: 0.40.0
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the published app
+        run: |
+          sw_vers; mkdir -p dl shots
+          gh release download "v$VER" --repo gptme/gptme -p '*_aarch64.dmg' -D dl
+          python3 -m venv /tmp/venv
+          /tmp/venv/bin/pip install -q psutil pyobjc-framework-ApplicationServices pyobjc-framework-Quartz
+      - name: Run the probe from the branch tip, again for each new commit
+        run: bash loop.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots-${{ matrix.image }}
+          path: shots
