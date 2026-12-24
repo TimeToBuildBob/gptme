@@ -31,3 +31,4 @@ jobs:
           wait
           ls /tmp/gi/*-bin
       - run: bash loop.sh
+# retry 15:46
