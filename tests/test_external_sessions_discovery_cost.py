@@ -111,6 +111,41 @@ def test_python_provider_limits_discovery(monkeypatch, transcripts, new_package)
     assert calls == ([{"newest": 601}, "undated"] if new_package else [{}, {}])
 
 
+@pytest.mark.parametrize("new_package", [True, False])
+def test_python_provider_init_detects_package_capabilities(monkeypatch, new_package):
+    """__init__ records whether the installed gptme-sessions can limit discovery."""
+    import types
+
+    def discover_new(start, end, newest=None): ...
+
+    def discover_old(start, end): ...
+
+    def noop(start, end): ...
+
+    def list_cc(start): ...
+
+    discovery = types.ModuleType("gptme_sessions.discovery")
+    discovery.discover_cc_sessions = discover_new if new_package else discover_old  # type: ignore[attr-defined]
+    discovery.discover_codex_sessions = noop  # type: ignore[attr-defined]
+    discovery.discover_copilot_sessions = noop  # type: ignore[attr-defined]
+    discovery.discover_gptme_sessions = noop  # type: ignore[attr-defined]
+    if new_package:
+        discovery.list_cc_transcripts = list_cc  # type: ignore[attr-defined]
+    transcript = types.ModuleType("gptme_sessions.transcript")
+    transcript.read_transcript = lambda p: None  # type: ignore[attr-defined]
+    package = types.ModuleType("gptme_sessions")
+    package.discovery = discovery  # type: ignore[attr-defined]
+    package.transcript = transcript  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "gptme_sessions", package)
+    monkeypatch.setitem(sys.modules, "gptme_sessions.discovery", discovery)
+    monkeypatch.setitem(sys.modules, "gptme_sessions.transcript", transcript)
+
+    provider = ExternalSessionProvider()
+
+    assert provider._cc_takes_newest is new_package
+    assert provider._list_cc_transcripts is (list_cc if new_package else None)
+
+
 def test_id_lookup_is_not_limited_to_the_newest_paths(monkeypatch):
     """Paths are only hashed, so an old session stays reachable by its id."""
     provider = CLIExternalSessionProvider()
