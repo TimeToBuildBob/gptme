@@ -1,0 +1,113 @@
+[2026-12-24][08:09:49][gptme_tauri_lib][INFO] Starting gptme application
+[2026-12-24][08:09:50][gptme_tauri_lib][INFO] Starting gptme-server on port 5700 with CORS origin: http://localhost:5701,tauri://localhost,http://tauri.localhost,https://tauri.localhost
+[2026-12-24][08:09:50][gptme_tauri_lib][INFO] gptme-server started successfully with PID: 27549
+[2026-12-24][08:09:51][webview::Oe@tauri://localhost/assets/main-DiAGdWyf.js:2:14965][INFO] ✅ Tauri logging setup complete
+[2026-12-24][08:09:51][webview::Oe@tauri://localhost/assets/main-DiAGdWyf.js:2:15012][INFO]   • Rust logs → Browser console
+[2026-12-24][08:09:51][webview::Oe@tauri://localhost/assets/main-DiAGdWyf.js:2:15060][INFO]   • Browser console → Tauri logs
+[2026-12-24][08:09:51][webview::Oe@tauri://localhost/assets/main-DiAGdWyf.js:2:15104][INFO] Frontend logging initialized
+[2026-12-24][08:09:51][webview][INFO] Logging setup complete
+[2026-12-24][08:09:51][webview::probeConnection@tauri://localhost/assets/App-DH-3hA-L.js:120:22875][WARN] [ApiClient] Connection check failed: {}
+[2026-12-24][08:09:51][webview::probeConnection@tauri://localhost/assets/App-DH-3hA-L.js:120:22875][WARN] [ApiClient] Connection check failed: {}
+[2026-12-24][08:09:52][gptme_tauri_lib][WARN] [gptme-server] [08:09:52] INFO     Using user configuration from                    user.py:819
+[2026-12-24][08:09:52][gptme_tauri_lib][WARN] [gptme-server] ~/.config/gptme/config.toml
+[2026-12-24][08:09:52][gptme_tauri_lib][INFO] [gptme-server] [08:09:52] Using model: mock/echo
+[2026-12-24][08:09:52][gptme_tauri_lib][INFO] [gptme-server] Initialization complete, starting server
+[2026-12-24][08:09:52][gptme_tauri_lib][WARN] [gptme-server] INFO     Using token from GPTME_SERVER_TOKEN environment  auth.py:326
+[2026-12-24][08:09:52][gptme_tauri_lib][WARN] [gptme-server] variable
+[2026-12-24][08:09:52][gptme_tauri_lib][WARN] [gptme-server] INFO     ================================================ auth.py:490
+[2026-12-24][08:09:52][gptme_tauri_lib][WARN] [gptme-server] ============
+[2026-12-24][08:09:52][gptme_tauri_lib][WARN] [gptme-server] INFO     gptme-server Authentication                      auth.py:491
+[2026-12-24][08:09:52][gptme_tauri_lib][WARN] [gptme-server] INFO     ================================================ auth.py:492
+[2026-12-24][08:09:52][gptme_tauri_lib][WARN] [gptme-server] ============
+[2026-12-24][08:09:52][gptme_tauri_lib][WARN] [gptme-server] INFO     Token:                                           auth.py:494
+[2026-12-24][08:09:52][gptme_tauri_lib][WARN] [gptme-server] <long>
+[2026-12-24][08:09:52][gptme_tauri_lib][WARN] [gptme-server] 6cbb8c2797d43988
+[2026-12-24][08:09:52][gptme_tauri_lib][WARN] [gptme-server] INFO                                                      auth.py:495
+[2026-12-24][08:09:52][gptme_tauri_lib][WARN] [gptme-server] INFO     Authentication is ENABLED (token from            auth.py:496
+[2026-12-24][08:09:52][gptme_tauri_lib][WARN] [gptme-server] environment)
+[2026-12-24][08:09:52][gptme_tauri_lib][WARN] [gptme-server] INFO     Change token with: GPTME_SERVER_TOKEN=xxx        auth.py:497
+[2026-12-24][08:09:52][gptme_tauri_lib][WARN] [gptme-server] gptme-server serve
+[2026-12-24][08:09:52][gptme_tauri_lib][WARN] [gptme-server] INFO                                                      auth.py:501
+[2026-12-24][08:09:52][gptme_tauri_lib][WARN] [gptme-server] INFO     Retrieve current token: gptme-server token       auth.py:502
+[2026-12-24][08:09:52][gptme_tauri_lib][WARN] [gptme-server] INFO     ================================================ auth.py:503
+[2026-12-24][08:09:52][gptme_tauri_lib][WARN] [gptme-server] ============
+[2026-12-24][08:09:52][gptme_tauri_lib][INFO] [gptme-server] Open the UI: http://127.0.0.1:5700/#userToken=<long>
+[2026-12-24][08:09:52][gptme_tauri_lib][WARN] [gptme-server] WARNING  No web UI bundled; serving API only. Run `make    app.py:139
+[2026-12-24][08:09:52][gptme_tauri_lib][WARN] [gptme-server] bundle-webui` or set GPTME_WEBUI_DIR to serve the
+[2026-12-24][08:09:52][gptme_tauri_lib][WARN] [gptme-server] web UI.
+[2026-12-24][08:09:52][webview::probeConnection@tauri://localhost/assets/App-DH-3hA-L.js:120:22875][WARN] [ApiClient] Connection check failed: {}
+[2026-12-24][08:09:53][gptme_tauri_lib][WARN] [gptme-server] [08:09:53] INFO     OpenAPI documentation available at /api/docs/     app.py:293
+[2026-12-24][08:09:53][gptme_tauri_lib][WARN] [gptme-server] INFO     Prometheus metrics enabled at /api/v0/metrics metrics.py:180
+[2026-12-24][08:09:53][gptme_tauri_lib][WARN] [gptme-server] INFO     Session health monitor started           session_step.py:145
+[2026-12-24][08:09:53][gptme_tauri_lib][WARN] [gptme-server] (interval=30s)
+[2026-12-24][08:09:53][gptme_tauri_lib][WARN] [gptme-server] INFO     Peer wake monitor started                session_step.py:273
+[2026-12-24][08:09:53][gptme_tauri_lib][WARN] [gptme-server] (interval=2.0s)
+[2026-12-24][08:09:53][gptme_tauri_lib][INFO] [gptme-server] * Serving Flask app 'gptme.server.app'
+[2026-12-24][08:09:53][gptme_tauri_lib][INFO] [gptme-server] * Debug mode: off
+[2026-12-24][08:09:53][gptme_tauri_lib][WARN] [gptme-server] INFO     [31m[1mWARNING: This is a development        _internal.py:97
+[2026-12-24][08:09:53][gptme_tauri_lib][WARN] [gptme-server] server. Do not use it in a production
+[2026-12-24][08:09:53][gptme_tauri_lib][WARN] [gptme-server] deployment. Use a production WSGI server
+[2026-12-24][08:09:53][gptme_tauri_lib][WARN] [gptme-server] instead.[0m
+[2026-12-24][08:09:53][gptme_tauri_lib][WARN] [gptme-server] * Running on http://127.0.0.1:5700
+[2026-12-24][08:09:53][gptme_tauri_lib][WARN] [gptme-server] INFO     [33mPress CTRL+C to quit[0m                  _internal.py:97
+[2026-12-24][08:09:53][gptme_tauri_lib][WARN] [gptme-server] INFO     127.0.0.1 - - [24/Dec/2026 08:09:53] "GET    _internal.py:97
+[2026-12-24][08:09:53][gptme_tauri_lib][WARN] [gptme-server] /api/v2/server/health HTTP/1.1" 200 -
+[2026-12-24][08:09:53][gptme_tauri_lib][WARN] [gptme-server] INFO     127.0.0.1 - - [24/Dec/2026 08:09:53] "GET    _internal.py:97
+[2026-12-24][08:09:53][gptme_tauri_lib][WARN] [gptme-server] /api/v2 HTTP/1.1" 200 -
+[2026-12-24][08:09:53][webview][INFO] [Probe] localhost connection established
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] [08:09:54] INFO     127.0.0.1 - - [24/Dec/2026 08:09:54]         _internal.py:97
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] "OPTIONS /api/v2 HTTP/1.1" 200 -
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] [08:09:55] INFO     127.0.0.1 - - [24/Dec/2026 08:09:55] "GET    _internal.py:97
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] /api/v2 HTTP/1.1" 200 -
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] INFO     127.0.0.1 - - [24/Dec/2026 08:09:55]         _internal.py:97
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] "OPTIONS /api/v2/conversations?limit=1
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] HTTP/1.1" 200 -
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] INFO     127.0.0.1 - - [24/Dec/2026 08:09:55] "GET    _internal.py:97
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] /api/v2/conversations?limit=1 HTTP/1.1" 200
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] -
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] INFO     127.0.0.1 - - [24/Dec/2026 08:09:55]         _internal.py:97
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] "OPTIONS /api/v2/providers/health HTTP/1.1"
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] 200 -
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] INFO     127.0.0.1 - - [24/Dec/2026 08:09:55]         _internal.py:97
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] "OPTIONS /api/v2 HTTP/1.1" 200 -
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] INFO     127.0.0.1 - - [24/Dec/2026 08:09:55]         _internal.py:97
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] "OPTIONS /api/v2/user/settings HTTP/1.1" 200
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] -
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] INFO     127.0.0.1 - - [24/Dec/2026 08:09:55]         _internal.py:97
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] "OPTIONS /api/v2/voice HTTP/1.1" 200 -
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] INFO     127.0.0.1 - - [24/Dec/2026 08:09:55]         _internal.py:97
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] "OPTIONS /api/v2/models HTTP/1.1" 200 -
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] INFO     127.0.0.1 - - [24/Dec/2026 08:09:55]         _internal.py:97
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] "OPTIONS
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] /api/v2/conversations?limit=50&paginated=1&d
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] etail=false HTTP/1.1" 200 -
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] INFO     127.0.0.1 - - [24/Dec/2026 08:09:55]         _internal.py:97
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] "OPTIONS /api/v2 HTTP/1.1" 200 -
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] INFO     127.0.0.1 - - [24/Dec/2026 08:09:55]         _internal.py:97
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] "OPTIONS /api/v2/tasks HTTP/1.1" 200 -
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] INFO     127.0.0.1 - - [24/Dec/2026 08:09:55] "GET    _internal.py:97
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] /api/v2 HTTP/1.1" 200 -
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] INFO     127.0.0.1 - - [24/Dec/2026 08:09:55] "GET    _internal.py:97
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] /api/v2/voice HTTP/1.1" 200 -
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] INFO     127.0.0.1 - - [24/Dec/2026 08:09:55] "GET    _internal.py:97
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] /api/v2/user/settings HTTP/1.1" 200 -
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] INFO     127.0.0.1 - - [24/Dec/2026 08:09:55] "GET    _internal.py:97
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] /api/v2/providers/health HTTP/1.1" 200 -
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] INFO     127.0.0.1 - - [24/Dec/2026 08:09:55] "GET    _internal.py:97
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] /api/v2/conversations?limit=50&paginated=1&d
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] etail=false HTTP/1.1" 200 -
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] WARNING  gptme provider: not logged in (run `gptme-auth listing.py:87
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] login` or set GPTME_CLOUD_API_KEY)
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] INFO     127.0.0.1 - - [24/Dec/2026 08:09:55] "GET    _internal.py:97
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] /api/v2 HTTP/1.1" 200 -
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] INFO     127.0.0.1 - - [24/Dec/2026 08:09:55]         _internal.py:97
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] "OPTIONS
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] /api/v2/session-catalog?days=30&kind=externa
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] l&limit=50 HTTP/1.1" 200 -
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] INFO     127.0.0.1 - - [24/Dec/2026 08:09:55] "GET    _internal.py:97
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] /api/v2/tasks HTTP/1.1" 200 -
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] INFO     127.0.0.1 - - [24/Dec/2026 08:09:55] "GET    _internal.py:97
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] /api/v2/session-catalog?days=30&kind=externa
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] l&limit=50 HTTP/1.1" 200 -
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] INFO     127.0.0.1 - - [24/Dec/2026 08:09:55] "GET    _internal.py:97
+[2026-12-24][08:09:55][gptme_tauri_lib][WARN] [gptme-server] /api/v2/models HTTP/1.1" 200 -

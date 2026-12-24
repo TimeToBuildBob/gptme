@@ -1,0 +1,133 @@
+AX trusted True ProductName:		macOS ProductVersion:		26.7.3 BuildVersion:		25G342
+attach 0 expected   CRC32 $4CA0B5AA
+/dev/disk7          	GUID_partition_scheme          	
+/dev/disk7s1        	Apple_HFS                      	/private/tmp/gm
+dmg contents ['.DS_Store', '.VolumeIcon.icns', 'Applications', 'gptme.app']
+bundle org.gptme.tauri 0.40.0 gptme-tauri
+binaries ['gptme-tauri', 'gptme-server']
+PASS install: bundle has the release version 
+PASS install: signature is valid --prepared:/Applications/gptme.app/Contents/MacOS/gptme-server
+--validated:/Applications/gptme.app/Contents/MacOS/gptme-server
+/Applications/gptme.app: valid on disk
+/Applications/gptme.app: satisfies its Designated Requirement
+PASS install: Gatekeeper accepts it /Applications/gptme.app: accepted
+source=Notarized Developer ID
+origin=Developer ID Application: Erik Bjareholt (XM9GC3SUL2)
+stapler 0 Processing: /Applications/gptme.app
+The validate action worked!
+quarantine (0, 'com.apple.quarantine: 0081;00000000;Safari;')
+first open rc 0 
+first pid 22906 windows 1 1s
+--- [first launch] 7 nodes: gptme
+first 2.3s ui=other
+first 4.0s server healthy
+PASS first: bundled server starts 3.969557046890259
+PASS first: no system permission prompt []
+pressed Get started enabled None rc 0 ['AXPress', 'AXShowMenu', 'AXScrollToVisible']
+pressed Local enabled None rc 0 ['AXPress', 'AXShowMenu', 'AXScrollToVisible']
+no button: Connect
+no button: Continue
+--- [first wizard-end] 74 nodes: gptme | gptme | Collapse sidebar | Collapse sidebar | gptme logo gptme | gptme logo | gptme | Search ⌘K | Keyboard shortcuts | Keyboard shortcuts | Local | Toggle conversations sidebar | Toggle conversations sidebar | Agents | Agents | Workspaces | Workspaces | Tasks | Tasks | History | History | Skills | Skills | External | External | Admin | Admin | Search | Search | Open settings | Open settings | Expand navigation | Expand navigation | Conversations | Conversations | Chats | Search conversations | Search conversations | Import conversation JSON | Import conversation JSON | New conversation | New conversation | No conversations found. Start a new conversation to get started. | Chat content | Chat content | What are you working on? | What are you working on? | Start with a real task, question, or rough idea. gptme is best when you give it something concrete to work on. | Press Enter to
+no button: Skip for now
+pressed Start using gptme enabled True rc 0 ['AXPress', 'AXShowMenu', 'AXScrollToVisible']
+--- [first ready] 69 nodes: gptme | gptme | Collapse sidebar | Collapse sidebar | gptme logo gptme | gptme logo | gptme | Search ⌘K | Keyboard shortcuts | Keyboard shortcuts | Local | Toggle conversations sidebar | Toggle conversations sidebar | Agents | Agents | Workspaces | Workspaces | Tasks | Tasks | History | History | Skills | Skills | External | External | Admin | Admin | Search | Search | Open settings | Open settings | Expand navigation | Expand navigation | Conversations | Conversations | Chats | Search conversations | Search conversations | Import conversation JSON | Import conversation JSON | New conversation | New conversation | No conversations found. Start a new conversation to get started. | Chat content | Chat content | What are you working on? | What are you working on? | Start with a real task, question, or rough idea. gptme is best when you give it something concrete to work on. | Press Enter to
+pressed New conversation enabled True rc 0 ['AXPress', 'AXShowMenu', 'AXScrollToVisible']
+--- [first pending-receipt-append.txt] 134 nodes: gptme - Hopping Sad Mermaid | gptme - Hopping Sad Mermaid | Collapse sidebar | Collapse sidebar | gptme logo gptme | gptme logo | gptme | Conversation actions for Hopping Sad Mermaid | Conversation actions for Hopping Sad Mermaid | Search ⌘K | Keyboard shortcuts | Keyboard shortcuts | Local | Toggle conversations sidebar | Toggle conversations sidebar | Agents | Agents | Workspaces | Workspaces | Tasks | Tasks | History | History | Skills | Skills | External | External | Admin | Admin | Search | Search | Open settings | Open settings | Expand navigation | Expand navigation | Conversations | Conversations | Chats | Search conversations | Search conversations | Import conversation JSON | Import conversation JSON | New conversation | New conversation | Show starred only | Show starred only | Sort conversations: Recent (click to cycle) | Sort conversations: Recent (click to cycle) | Today | 
+PASS first: receipt-append.txt not written before approval 
+pressed Execute enabled False rc 0 ['AXPress', 'AXShowMenu', 'AXScrollToVisible']
+--- [first append] 135 nodes: gptme - Hopping Sad Mermaid | gptme - Hopping Sad Mermaid | Collapse sidebar | Collapse sidebar | gptme logo gptme | gptme logo | gptme | Conversation actions for Hopping Sad Mermaid | Conversation actions for Hopping Sad Mermaid | Search ⌘K | Keyboard shortcuts | Keyboard shortcuts | Local | Toggle conversations sidebar | Toggle conversations sidebar | Agents | Agents | Workspaces | Workspaces | Tasks | Tasks | History | History | Skills | Skills | External | External | Admin | Admin | Search | Search | Open settings | Open settings | Expand navigation | Expand navigation | Conversations | Conversations | Chats | Search conversations | Search conversations | Import conversation JSON | Import conversation JSON | New conversation | New conversation | Show starred only | Show starred only | Sort conversations: Recent (click to cycle) | Sort conversations: Recent (click to cycle) | Today | 
+PASS append: ran once after approval [('/Users/runner/Library/Application Support/gptme/logs/<long>/workspace/receipt-append.txt', 'RECEIPT-APPEND\n')]
+pressed Stop generation enabled False rc 0 ['AXPress', 'AXShowMenu', 'AXScrollToVisible']
+pressed New conversation enabled True rc 0 ['AXPress', 'AXShowMenu', 'AXScrollToVisible']
+--- [first pending-receipt-shell.txt] 132 nodes: gptme - Sprinting Blue Squid | gptme - Sprinting Blue Squid | Collapse sidebar | Collapse sidebar | gptme logo gptme | gptme logo | gptme | Conversation actions for Sprinting Blue Squid | Conversation actions for Sprinting Blue Squid | Search ⌘K | Keyboard shortcuts | Keyboard shortcuts | Local | Toggle conversations sidebar | Toggle conversations sidebar | Agents | Agents | Workspaces | Workspaces | Tasks | Tasks | History | History | Skills | Skills | External | External | Admin | Admin | Search | Search | Open settings | Open settings | Expand navigation | Expand navigation | Conversations | Conversations | Chats | Search conversations | Search conversations | Import conversation JSON | Import conversation JSON | New conversation | New conversation | Show starred only | Show starred only | Sort conversations: Recent (click to cycle) | Sort conversations: Recent (click to cycle) | Toda
+PASS first: receipt-shell.txt not written before approval 
+pressed Execute enabled False rc 0 ['AXPress', 'AXShowMenu', 'AXScrollToVisible']
+--- [first shell] 134 nodes: gptme - Sprinting Blue Squid | gptme - Sprinting Blue Squid | Collapse sidebar | Collapse sidebar | gptme logo gptme | gptme logo | gptme | Conversation actions for Sprinting Blue Squid | Conversation actions for Sprinting Blue Squid | Search ⌘K | Keyboard shortcuts | Keyboard shortcuts | Local | Toggle conversations sidebar | Toggle conversations sidebar | Agents | Agents | Workspaces | Workspaces | Tasks | Tasks | History | History | Skills | Skills | External | External | Admin | Admin | Search | Search | Open settings | Open settings | Expand navigation | Expand navigation | Conversations | Conversations | Chats | Search conversations | Search conversations | Import conversation JSON | Import conversation JSON | New conversation | New conversation | Show starred only | Show starred only | Sort conversations: Recent (click to cycle) | Sort conversations: Recent (click to cycle) | Toda
+PASS shell: ran once after approval [('/Users/runner/receipt-shell.txt', 'RAN\n')]
+pressed Stop generation enabled False rc 0 ['AXPress', 'AXShowMenu', 'AXScrollToVisible']
+pressed New conversation enabled True rc 0 ['AXPress', 'AXShowMenu', 'AXScrollToVisible']
+--- [first pending-receipt-stop-pending.txt] 135 nodes: gptme - Crawling Yellow Elephant | gptme - Crawling Yellow Elephant | Collapse sidebar | Collapse sidebar | gptme logo gptme | gptme logo | gptme | Conversation actions for Crawling Yellow Elephant | Conversation actions for Crawling Yellow Elephant | Search ⌘K | Keyboard shortcuts | Keyboard shortcuts | Local | Toggle conversations sidebar | Toggle conversations sidebar | Agents | Agents | Workspaces | Workspaces | Tasks | Tasks | History | History | Skills | Skills | External | External | Admin | Admin | Search | Search | Open settings | Open settings | Expand navigation | Expand navigation | Conversations | Conversations | Chats | Search conversations | Search conversations | Import conversation JSON | Import conversation JSON | New conversation | New conversation | Show starred only | Show starred only | Sort conversations: Recent (click to cycle) | Sort conversations: Recent (click 
+PASS first: receipt-stop-pending.txt not written before approval 
+pressed Stop generation enabled False rc 0 ['AXPress', 'AXShowMenu', 'AXScrollToVisible']
+--- [first stop-pending] 105 nodes: gptme - Crawling Yellow Elephant | gptme - Crawling Yellow Elephant | Collapse sidebar | Collapse sidebar | gptme logo gptme | gptme logo | gptme | Conversation actions for Crawling Yellow Elephant | Conversation actions for Crawling Yellow Elephant | Search ⌘K | Keyboard shortcuts | Keyboard shortcuts | Local | Toggle conversations sidebar | Toggle conversations sidebar | Agents | Agents | Workspaces | Workspaces | Tasks | Tasks | History | History | Skills | Skills | External | External | Admin | Admin | Search | Search | Open settings | Open settings | Expand navigation | Expand navigation | Conversations | Conversations | Chats | Search conversations | Search conversations | Import conversation JSON | Import conversation JSON | New conversation | New conversation | Show starred only | Show starred only | Sort conversations: Recent (click to cycle) | Sort conversations: Recent (click 
+PASS stop while approval is pending: withdrawn, nothing written files=[]
+pressed New conversation enabled True rc 0 ['AXPress', 'AXShowMenu', 'AXScrollToVisible']
+--- [first pending-receipt-started.txt] 134 nodes: gptme - Hopping Crazy Pelican | gptme - Hopping Crazy Pelican | Collapse sidebar | Collapse sidebar | gptme logo gptme | gptme logo | gptme | Conversation actions for Hopping Crazy Pelican | Conversation actions for Hopping Crazy Pelican | Search ⌘K | Keyboard shortcuts | Keyboard shortcuts | Local | Toggle conversations sidebar | Toggle conversations sidebar | Agents | Agents | Workspaces | Workspaces | Tasks | Tasks | History | History | Skills | Skills | External | External | Admin | Admin | Search | Search | Open settings | Open settings | Expand navigation | Expand navigation | Conversations | Conversations | Chats | Search conversations | Search conversations | Import conversation JSON | Import conversation JSON | New conversation | New conversation | Show starred only | Show starred only | Sort conversations: Recent (click to cycle) | Sort conversations: Recent (click to cycle) | 
+PASS first: receipt-started.txt not written before approval 
+pressed Execute enabled False rc 0 ['AXPress', 'AXShowMenu', 'AXScrollToVisible']
+PASS stop while running: tool had started 
+pressed Stop generation enabled True rc 0 ['AXPress', 'AXShowMenu', 'AXScrollToVisible']
+--- [first stop-running] 95 nodes: gptme - Hopping Crazy Pelican | gptme - Hopping Crazy Pelican | Collapse sidebar | Collapse sidebar | gptme logo gptme | gptme logo | gptme | Conversation actions for Hopping Crazy Pelican | Conversation actions for Hopping Crazy Pelican | Search ⌘K | Keyboard shortcuts | Keyboard shortcuts | Local | Toggle conversations sidebar | Toggle conversations sidebar | Agents | Agents | Workspaces | Workspaces | Tasks | Tasks | History | History | Skills | Skills | External | External | Admin | Admin | Search | Search | Open settings | Open settings | Expand navigation | Expand navigation | Conversations | Conversations | Chats | Search conversations | Search conversations | Import conversation JSON | Import conversation JSON | New conversation | New conversation | Show starred only | Show starred only | Sort conversations: Recent (click to cycle) | Sort conversations: Recent (click to cycle) | 
+FAIL stop while running: the rest of the tool does not run files=[PosixPath('/Users/runner/receipt-finished.txt')]
+close button True rc 0
+PASS first: button: no gptme process left 0.1s before=[(22906, 1, 'gptme-tauri'), (22964, 22906, 'gptme-server'), (22970, 22964, 'gptme-server')] left=[]
+second open rc 0 
+second pid 26578 windows 1 1s
+second 1.4s ui=other
+second 4.3s server healthy
+PASS second: bundled server starts 4.2961108684539795
+PASS second: no system permission prompt []
+--- [second start] 75 nodes: gptme | gptme | Collapse sidebar | Collapse sidebar | gptme logo gptme | gptme logo | gptme | Search ⌘K | Keyboard shortcuts | Keyboard shortcuts | Local | Toggle conversations sidebar | Toggle conversations sidebar | Agents | Agents | Workspaces | Workspaces | Tasks | Tasks | History | History | Skills | Skills | External | External | Admin | Admin | Search | Search | Open settings | Open settings | Expand navigation | Expand navigation | Conversations | Conversations | Chats | Search conversations | Search conversations | Import conversation JSON | Import conversation JSON | New conversation | New conversation | Show starred only | Show starred only | Sort conversations: Recent (click to cycle) | Sort conversations: Recent (click to cycle) | Today | Hopping Crazy Pelican Star conversation 9 ← Echo: Check the log. ```shell touch ~/receipt-started.txt; sleep 20; touch ~/receipt-finished.
+PASS second: no setup wizard 
+append conversation [PosixPath('/Users/runner/Library/Application Support/gptme/logs/<long>')]
+clicked (265.0, 445.0)
+--- [second reopened] 108 nodes: gptme - Hopping Sad Mermaid | gptme - Hopping Sad Mermaid | Collapse sidebar | Collapse sidebar | gptme logo gptme | gptme logo | gptme | Conversation actions for Hopping Sad Mermaid | Conversation actions for Hopping Sad Mermaid | Search ⌘K | Keyboard shortcuts | Keyboard shortcuts | Local | Toggle conversations sidebar | Toggle conversations sidebar | Agents | Agents | Workspaces | Workspaces | Tasks | Tasks | History | History | Skills | Skills | External | External | Admin | Admin | Search | Search | Open settings | Open settings | Expand navigation | Expand navigation | Conversations | Conversations | Chats | Search conversations | Search conversations | Import conversation JSON | Import conversation JSON | New conversation | New conversation | Show starred only | Show starred only | Sort conversations: Recent (click to cycle) | Sort conversations: Recent (click to cycle) | Today | 
+row Hopping Sad Mermaid titles ['gptme - Hopping Sad Mermaid'] chat Conversation turns
+Conversation turns
+Jump to message 1 of 1
+Jump to message 1 of 1
+echo
+Open conversation directory
+Open conversation directory
+User avatar
+User avatar
+1min ago
+Edit message
+Edit message
+Fork from here
+Fork from here
+Copy message
+Copy message
+Delete message
+Delete message
+C
+heck the log.
+append receipt-append.txt
+append receipt-append.txt
+1 step append receipt-append.txt
+Assistant
+PASS second: conversation reopens with its history 
+--- [second followup] 129 nodes: gptme - Hopping Sad Mermaid | gptme - Hopping Sad Mermaid | Collapse sidebar | Collapse sidebar | gptme logo gptme | gptme logo | gptme | Conversation actions for Hopping Sad Mermaid | Conversation actions for Hopping Sad Mermaid | Search ⌘K | Keyboard shortcuts | Keyboard shortcuts | Local | Toggle conversations sidebar | Toggle conversations sidebar | Agents | Agents | Workspaces | Workspaces | Tasks | Tasks | History | History | Skills | Skills | External | External | Admin | Admin | Search | Search | Open settings | Open settings | Expand navigation | Expand navigation | Conversations | Conversations | Chats | Search conversations | Search conversations | Import conversation JSON | Import conversation JSON | New conversation | New conversation | Show starred only | Show starred only | Sort conversations: Recent (click to cycle) | Sort conversations: Recent (click to cycle) | Today | 
+PASS second: follow-up is answered in the same conversation 
+PASS second: effect not repeated 
+PASS second: quit: no gptme process left 0.7s before=[(26578, 1, 'gptme-tauri'), (26582, 26578, 'gptme-server'), (26587, 26582, 'gptme-server')] left=[]
+third open rc 0 
+third pid 27546 windows 1 1s
+server up 4s
+FAIL third: kill -9: no gptme process left 30.5s before=[(27546, 1, 'gptme-tauri'), (27549, 27546, 'gptme-server'), (27553, 27549, 'gptme-server')] left=[(27549, 1, 'gptme-server'), (27553, 27549, 'gptme-server')]
+
+=== SUMMARY
+PASS install: bundle has the release version
+PASS install: signature is valid
+PASS install: Gatekeeper accepts it
+PASS first: bundled server starts
+PASS first: no system permission prompt
+PASS first: receipt-append.txt not written before approval
+PASS append: ran once after approval
+PASS first: receipt-shell.txt not written before approval
+PASS shell: ran once after approval
+PASS first: receipt-stop-pending.txt not written before approval
+PASS stop while approval is pending: withdrawn, nothing written
+PASS first: receipt-started.txt not written before approval
+PASS stop while running: tool had started
+FAIL stop while running: the rest of the tool does not run
+PASS first: button: no gptme process left
+PASS second: bundled server starts
+PASS second: no system permission prompt
+PASS second: no setup wizard
+PASS second: conversation reopens with its history
+PASS second: follow-up is answered in the same conversation
+PASS second: effect not repeated
+PASS second: quit: no gptme process left
+FAIL third: kill -9: no gptme process left
+exit 0
