@@ -30,6 +30,7 @@ TOOLS = {
     "after": f"{F}shell\necho still-alive $((40+2)); pwd\n{F}\n",
 }
 REQ = []
+CLIP = threading.Lock()  # one clipboard for all cases
 
 
 def text_of(m):
@@ -267,9 +268,10 @@ def chat(ver, log):
     t.key("y\r")
     t.show("confirm y", 12)
     t.line("ASK run", wait=15)
-    t.key("c\r")
-    t.show("confirm c (copy)", 8)
-    log("clipboard:", subprocess.run(["pbpaste"], capture_output=True).stdout)
+    with CLIP:
+        t.key("c\r")
+        t.show("confirm c (copy)", 8)
+        log("clipboard:", subprocess.run(["pbpaste"], capture_output=True).stdout)
     t.key("y\r")
     t.show("confirm y", 15)
     t.key("SLOW please\r")
@@ -376,21 +378,28 @@ def files(ver, log):
     sent("dragged after @", "Q5 see")
     t.line("Q6 see @my\\ notes.txt", wait=15)
     sent("@my\\ notes.txt", "Q6 see")
-    script = f'set the clipboard to (read (POSIX file "{shot}") as «class PNGf»)'
-    log("osascript", subprocess.run(["osascript", "-e", script], capture_output=True))
-    t.key("Q7 look \x16")
-    t.show("ctrl-v image", 8)
-    t.key("\r")
+    with CLIP:
+        script = f'set the clipboard to (read (POSIX file "{shot}") as «class PNGf»)'
+        log("osascript", subprocess.run(["osascript", "-e", script], capture_output=True))
+        t.key("Q7 look \x16")
+        t.show("ctrl-v image", 8)
+        t.key("\r")
+        t.show("sent", 15)
+        sent("ctrl-v image", "Q7 look")
+        # Excel, Numbers and Word copy text and a picture of it; Cmd+V reaches gptme as a bracketed paste
+        script = f'set the clipboard to {{«class PNGf»:(read (POSIX file "{shot}") as «class PNGf»), string:"CELLTEXT"}}'
+        log("osascript both", subprocess.run(["osascript", "-e", script], capture_output=True), subprocess.run(["pbpaste"], capture_output=True).stdout)
+        t.key("Q8 sum \x1b[200~CELLTEXT\x1b[201~")
+        t.show("cmd-v with text and picture on the clipboard", 8)
+        t.key("\r")
+        t.show("sent", 15)
+        sent("cmd-v text+picture", "Q8 sum")
+    # a screenshot dragged from the Finder
+    t.key("\x1b[200~" + str(shot).replace(" ", "\\ ") + " \x1b[201~")
+    t.show("dropped screenshot", 6)
+    t.key(" Q9 what\r")
     t.show("sent", 15)
-    sent("ctrl-v image", "Q7 look")
-    # Excel, Numbers and Word copy text and a picture of it; Cmd+V reaches gptme as a bracketed paste
-    script = f'set the clipboard to {{«class PNGf»:(read (POSIX file "{shot}") as «class PNGf»), string:"CELLTEXT"}}'
-    log("osascript both", subprocess.run(["osascript", "-e", script], capture_output=True), subprocess.run(["pbpaste"], capture_output=True).stdout)
-    t.key("Q8 sum \x1b[200~CELLTEXT\x1b[201~")
-    t.show("cmd-v with text and picture on the clipboard", 8)
-    t.key("\r")
-    t.show("sent", 15)
-    sent("cmd-v text+picture", "Q8 sum")
+    sent("dropped screenshot", "Q9 what")
     t.line("/exit", wait=10)
     t.end()
     # an external drive as most people have it: exFAT, everything mode 777
@@ -423,7 +432,7 @@ def service(ver, log):
 
 def server(ver, log):
     e = env(ver, "server")
-    port = {"rel": 5711, "mas": 5712}[ver]
+    port = {"rel": 5711, "mas": 5712, "fix": 5713}[ver]
     path = OUT / f"server-out.{ver}.log"
     with open(path, "w") as lf:
         s = subprocess.Popen(
@@ -492,9 +501,17 @@ CASES = [basics, first, chat, tools, files, service, server, tui]
 
 if __name__ == "__main__":
     shutil.rmtree(ROOT, ignore_errors=True)
+    if not Path("/tmp/gi/fix-bin/gptme").exists():
+        e = dict(os.environ, UV_TOOL_DIR="/tmp/gi/fix", UV_TOOL_BIN_DIR="/tmp/gi/fix-bin")
+        subprocess.run(["uv", "tool", "install", "-q", "--python", "3.12", "gptme[server,tui] @ git+https://github.com/gptme/gptme.git"], env=e)
+    tar = subprocess.run(["git", "archive", "FETCH_HEAD", "overlay"], capture_output=True).stdout
+    site = next(Path("/tmp/gi/fix/gptme/lib").glob("python3*/site-packages"))
+    print(subprocess.run(["tar", "-x", "--strip-components", "1", "-C", str(site)], input=tar, capture_output=True), flush=True)
     srv = ThreadingHTTPServer(("127.0.0.1", 8899), Fake)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    with ThreadPoolExecutor(4) as ex:
-        list(ex.map(one, [(v, c) for v in ("rel", "mas") for c in CASES]))
+    jobs = [(v, c) for c in (service, files, chat) for v in ("mas", "fix", "rel")]
+    jobs += [(v, c) for c in (basics, first, tools, server, tui) for v in ("rel", "mas")]
+    with ThreadPoolExecutor(6) as ex:
+        list(ex.map(one, jobs))
     print("PROBE DONE", flush=True)
     os._exit(0)
