@@ -650,3 +650,157 @@ def test_hooks_run_skips_archived_manifest_stubs_before_the_cap(tmp_path, monkey
     context = _json.loads(result.output)["hookSpecificOutput"]["additionalContext"]
     assert "Skill z-live" in context
     assert "-old" not in context
+
+
+def test_lesson_json_round_trip_preserves_all_dataclass_fields(tmp_path):
+    """Direct JSON serialization/deserialization covers every Lesson/LessonMetadata field."""
+    import dataclasses
+
+    from gptme.lessons.index import _lesson_from_json, _lesson_to_json
+    from gptme.lessons.parser import Lesson, LessonMetadata
+
+    lesson = Lesson(
+        path=tmp_path / "tools" / "example.md",
+        metadata=LessonMetadata(
+            name="example-skill",
+            description="Frontmatter desc",
+            depends=["dep-a"],
+            id="lesson-123",
+            keywords=["alpha", "beta*"],
+            patterns=[r"\bfoo\s+bar\b"],
+            tools=["shell"],
+            status="active",
+            globs=["**/*.py"],
+            priority="high",
+            triggers=["file_change"],
+            always_apply=True,
+            version="2.1",
+        ),
+        title="Example Lesson",
+        description="Body desc",
+        category="tools",
+        body="# Example Lesson\n\nBody text.",
+        is_stub=True,
+        malformed_frontmatter=True,
+        ambiguous_frontmatter=True,
+    )
+
+    payload = _lesson_to_json(lesson)
+    assert set(payload.keys()) == {f.name for f in dataclasses.fields(Lesson)}
+    assert set(payload["metadata"].keys()) == {
+        f.name for f in dataclasses.fields(LessonMetadata)
+    }
+
+    # Mutating returned lists must not mutate the cached Lesson instance.
+    payload["metadata"]["keywords"].append("mutated")
+    assert lesson.metadata.keywords == ["alpha", "beta*"]
+    payload["metadata"]["keywords"].pop()
+
+    # Unknown keys are ignored and omitted optional keys fall back to defaults.
+    payload["unknown_lesson_field"] = 123
+    payload["metadata"]["unknown_meta_field"] = 456
+    restored = _lesson_from_json(payload)
+    assert restored == lesson
+
+
+def test_scandir_lesson_discovery_matches_rglob_semantics(tmp_path, monkeypatch):
+    """Single-pass scandir walk preserves rglob filtering, ordering, and symlink rules."""
+    from gptme.lessons import index as index_mod
+
+    _fresh_cache(index_mod, monkeypatch, tmp_path)
+
+    # Scan root itself has an excluded name component: must still be indexed.
+    root = tmp_path / "gptme-worktree" / "lessons"
+    (root / "cat").mkdir(parents=True)
+    (root / "cat" / "regular.md").write_text(
+        "---\nmatch:\n  keywords: [alpha]\n---\n# Regular MD\n\nBody.\n"
+    )
+    (root / "cat" / "cursor.mdc").write_text(
+        "---\ndescription: Rule\nglobs: ['**/*.py']\n---\n# Cursor MDC\n\nBody.\n"
+    )
+    # Hidden file directly in root is indexed (only hidden *subdirectories* are skipped).
+    (root / ".dotlesson.md").write_text(
+        "---\nmatch:\n  keywords: [dot]\n---\n# Dot Lesson\n\nBody.\n"
+    )
+    # Special filenames skipped.
+    (root / "README.md").write_text("---\nmatch:\n  keywords: [x]\n---\n# Readme\n")
+    (root / "todo.md").write_text("---\nmatch:\n  keywords: [x]\n---\n# Todo\n")
+    (root / "my_template.md").write_text(
+        "---\nmatch:\n  keywords: [x]\n---\n# Template\n"
+    )
+    # Excluded/hidden subdirectories pruned without indexing.
+    for excluded in (".git/hooks", ".trash/snap", "worktree/br", "sub/foo-worktree"):
+        d = root / excluded
+        d.mkdir(parents=True)
+        (d / "ignored.md").write_text("---\nmatch:\n  keywords: [x]\n---\n# Ignored\n")
+    # Symlinked directory is NOT traversed (matching Path.rglob).
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "outside.md").write_text(
+        "---\nmatch:\n  keywords: [out]\n---\n# Outside\n"
+    )
+    (root / "linked-dir").symlink_to(outside, target_is_directory=True)
+    # Symlinked file to an already-indexed lesson is deduplicated by realpath;
+    # symlinked file to an external file is indexed; broken symlink is skipped safely.
+    (root / "cat" / "dup-link.md").symlink_to(root / "cat" / "regular.md")
+    (root / "cat" / "ext-link.md").symlink_to(outside / "outside.md")
+    (root / "cat" / "broken.md").symlink_to(tmp_path / "does-not-exist.md")
+
+    idx = index_mod.LessonIndex(lesson_dirs=[root])
+    titles = {lesson.title for lesson in idx.lessons}
+    assert titles == {"Regular MD", "Cursor MDC", "Dot Lesson", "Outside"}
+    # .md entries appear before .mdc entries.
+    suffixes = [lesson.path.suffix for lesson in idx.lessons]
+    assert suffixes.index(".mdc") == len(suffixes) - 1
+
+    # Re-loading from warm disk cache in a fresh process state returns identical results.
+    monkeypatch.setattr(index_mod, "_FILE_SIGNATURES", {})
+    monkeypatch.setattr(index_mod, "_LESSON_CACHE", {})
+    monkeypatch.setattr(index_mod, "_disk_cache_loaded", False)
+    monkeypatch.setattr(index_mod, "_disk_cache_dirty", False)
+    idx2 = index_mod.LessonIndex(lesson_dirs=[root])
+    assert [(le.path, le.title, le.metadata) for le in idx2.lessons] == [
+        (le.path, le.title, le.metadata) for le in idx.lessons
+    ]
+
+
+def test_active_matches_batches_disk_cache_writes(tmp_path, monkeypatch):
+    """Materializing multiple matched skill stubs writes the disk cache once."""
+    import json as _json
+
+    from gptme.lessons import index as index_mod
+    from gptme.lessons.matcher import MatchResult
+
+    _fresh_cache(index_mod, monkeypatch, tmp_path)
+    skills = tmp_path / "skills"
+    entries = []
+    for i in range(4):
+        name = f"skill-{i}"
+        sdir = skills / name
+        sdir.mkdir(parents=True)
+        (sdir / "SKILL.md").write_text(
+            f"---\nname: {name}\nstatus: active\n---\n# Skill {i}\n\nBody {i}.\n"
+        )
+        entries.append({"name": name, "path": name, "keywords": ["deploy"]})
+    (skills / "index.json").write_text(_json.dumps({"skills": entries}))
+
+    idx = index_mod.LessonIndex(lesson_dirs=[skills])
+    assert all(le.is_stub for le in idx.lessons)
+
+    writes: list[Path] = []
+    real_replace = index_mod.os.replace
+
+    def counting_replace(src, dst):
+        writes.append(dst)
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(index_mod.os, "replace", counting_replace)
+
+    matches = [
+        MatchResult(lesson=le, score=1.0, matched_by=["keyword:deploy"])
+        for le in idx.lessons
+    ]
+    active = index_mod.active_matches(idx, matches)
+    assert len(active) == 4
+    assert all(not m.lesson.is_stub for m in active)
+    assert len(writes) == 1

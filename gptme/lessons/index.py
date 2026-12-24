@@ -1,6 +1,5 @@
 """Lesson index for discovery and search."""
 
-import dataclasses
 import functools
 import json
 import logging
@@ -32,8 +31,8 @@ def _try_resolve_dir(dir_str: str, source: str) -> Path | None:
 
 
 # Module-level cache for parsed lessons
-# Key: lesson file path, Value: (mtime, parsed_lesson)
-_LESSON_CACHE: dict[Path, tuple[float, Lesson]] = {}
+# Key: lesson file path string (os.fspath), Value: (mtime, parsed_lesson)
+_LESSON_CACHE: dict[str, tuple[float, Lesson]] = {}
 
 
 # Parsed lessons also persist on disk, so short-lived processes (Claude Code
@@ -75,21 +74,62 @@ def _disk_cache_key() -> list:
 
 
 def _lesson_to_json(lesson: Lesson) -> dict:
-    data = dataclasses.asdict(lesson)
-    data["path"] = str(lesson.path)
-    return data
+    md = lesson.metadata
+    return {
+        "path": str(lesson.path),
+        "metadata": {
+            "name": md.name,
+            "description": md.description,
+            "depends": list(md.depends),
+            "id": md.id,
+            "keywords": list(md.keywords),
+            "patterns": list(md.patterns),
+            "tools": list(md.tools),
+            "status": md.status,
+            "globs": list(md.globs),
+            "priority": md.priority,
+            "triggers": list(md.triggers),
+            "always_apply": md.always_apply,
+            "version": md.version,
+        },
+        "title": lesson.title,
+        "description": lesson.description,
+        "category": lesson.category,
+        "body": lesson.body,
+        "is_stub": lesson.is_stub,
+        "malformed_frontmatter": lesson.malformed_frontmatter,
+        "ambiguous_frontmatter": lesson.ambiguous_frontmatter,
+    }
 
 
 def _lesson_from_json(data: dict) -> Lesson:
-    meta_fields = {f.name for f in dataclasses.fields(LessonMetadata)}
-    lesson_fields = {f.name for f in dataclasses.fields(Lesson)}
+    md = data["metadata"]
     metadata = LessonMetadata(
-        **{k: v for k, v in data["metadata"].items() if k in meta_fields}
+        name=md.get("name"),
+        description=md.get("description"),
+        depends=md["depends"] if "depends" in md else [],
+        id=md.get("id"),
+        keywords=md["keywords"] if "keywords" in md else [],
+        patterns=md["patterns"] if "patterns" in md else [],
+        tools=md["tools"] if "tools" in md else [],
+        status=md.get("status", "active"),
+        globs=md["globs"] if "globs" in md else [],
+        priority=md.get("priority"),
+        triggers=md["triggers"] if "triggers" in md else [],
+        always_apply=md.get("always_apply", False),
+        version=md.get("version"),
     )
-    kwargs = {
-        k: v for k, v in data.items() if k in lesson_fields - {"path", "metadata"}
-    }
-    return Lesson(path=Path(data["path"]), metadata=metadata, **kwargs)
+    return Lesson(
+        path=Path(data["path"]),
+        metadata=metadata,
+        title=data["title"],
+        description=data["description"],
+        category=data["category"],
+        body=data["body"],
+        is_stub=data.get("is_stub", False),
+        malformed_frontmatter=data.get("malformed_frontmatter", False),
+        ambiguous_frontmatter=data.get("ambiguous_frontmatter", False),
+    )
 
 
 def _load_disk_cache() -> None:
@@ -119,12 +159,13 @@ def _load_disk_cache() -> None:
         return
     for lesson_path, entry in entries.items():
         try:
+            if not isinstance(lesson_path, str) or not os.path.isabs(lesson_path):
+                continue
             mtime, size, device, inode, lesson_data = entry
-            key = Path(lesson_path)
-            if key.is_absolute() and key not in _LESSON_CACHE:
+            if lesson_path not in _LESSON_CACHE:
                 lesson = _lesson_from_json(lesson_data)
-                _FILE_SIGNATURES[key] = (size, device, inode)
-                _LESSON_CACHE[key] = (mtime, lesson)
+                _FILE_SIGNATURES[lesson_path] = (size, device, inode)
+                _LESSON_CACHE[lesson_path] = (mtime, lesson)
         except Exception:
             continue
 
@@ -136,12 +177,12 @@ def _save_disk_cache() -> None:
         return
     entries = {}
     for lesson_path, (mtime, lesson) in _LESSON_CACHE.items():
-        if not lesson_path.is_absolute():
+        if not os.path.isabs(lesson_path):
             continue  # relative keys could collide across workspaces
         signature = _FILE_SIGNATURES.get(lesson_path)
         if signature is None:
             continue
-        entries[str(lesson_path)] = [mtime, *signature, _lesson_to_json(lesson)]
+        entries[lesson_path] = [mtime, *signature, _lesson_to_json(lesson)]
     tmp: Path | None = None
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -152,8 +193,9 @@ def _save_disk_cache() -> None:
             dir=path.parent, prefix=f"{path.name}.", suffix=".tmp"
         )
         tmp = Path(tmp_name)
+        payload = json.dumps({"key": _disk_cache_key(), "entries": entries})
         with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump({"key": _disk_cache_key(), "entries": entries}, f)
+            f.write(payload)
         os.replace(tmp, path)
         _disk_cache_dirty = False
     except Exception as e:  # cache is best-effort
@@ -169,7 +211,7 @@ def _save_disk_cache() -> None:
 # from disk. Preserve them on save: a fresh stat could bless stale content. Device
 # and inode distinguish symlink targets even with identical mtimes and sizes,
 # without adding per-file realpath work to the hook's hot path.
-_FILE_SIGNATURES: dict[Path, tuple[int, int, int]] = {}
+_FILE_SIGNATURES: dict[str, tuple[int, int, int]] = {}
 
 
 @functools.lru_cache(maxsize=1024)
@@ -206,42 +248,48 @@ def _rel_posix(path: Path, directory: Path) -> str | None:
         return None
 
 
-def _get_cached_lesson(path: Path) -> Lesson | None:
+def _get_cached_lesson(
+    path: Path | str, stat_result: os.stat_result | None = None
+) -> Lesson | None:
     """Get cached lesson if still valid.
 
     Args:
         path: Path to lesson file
+        stat_result: Optional pre-fetched stat result for ``path``
 
     Returns:
         Cached lesson if valid, None otherwise
     """
-    _load_disk_cache()
-    if path not in _LESSON_CACHE:
+    if not _disk_cache_loaded:
+        _load_disk_cache()
+    key = os.fspath(path)
+    cached = _LESSON_CACHE.get(key)
+    if cached is None:
         return None
 
-    cached_mtime, cached_lesson = _LESSON_CACHE[path]
+    cached_mtime, cached_lesson = cached
 
     try:
-        st = path.stat()
+        st = stat_result if stat_result is not None else os.stat(key)
         current_mtime = st.st_mtime
-        expected_signature = _FILE_SIGNATURES.get(path)
+        expected_signature = _FILE_SIGNATURES.get(key)
         if current_mtime == cached_mtime and expected_signature == (
             st.st_size,
             st.st_dev,
             st.st_ino,
         ):
-            logger.debug(f"Cache hit: {path.name}")
+            logger.debug(f"Cache hit: {os.path.basename(key)}")
             return cached_lesson
-        logger.debug(f"Cache invalidated (file changed): {path.name}")
+        logger.debug(f"Cache invalidated (file changed): {os.path.basename(key)}")
     except FileNotFoundError:
         # File was deleted, remove from cache
-        logger.debug(f"Cache invalidated (file deleted): {path.name}")
-        del _LESSON_CACHE[path]
+        logger.debug(f"Cache invalidated (file deleted): {os.path.basename(key)}")
+        del _LESSON_CACHE[key]
 
     return None
 
 
-def _cache_lesson(path: Path, lesson: Lesson) -> None:
+def _cache_lesson(path: Path | str, lesson: Lesson) -> None:
     """Cache a parsed lesson.
 
     Args:
@@ -249,20 +297,21 @@ def _cache_lesson(path: Path, lesson: Lesson) -> None:
         lesson: Parsed lesson
     """
     global _disk_cache_dirty
+    key = os.fspath(path)
     try:
-        st = path.stat()
+        st = os.stat(key)
         # Racily clean (as in git): a file written within the timestamp
         # granularity of "now", or stamped in the future, can be rewritten
         # without its (mtime, size) changing, so a cached entry could hide that
         # edit. Parse it again next time rather than cache it.
         if st.st_mtime_ns > time.time_ns() - _RACY_WINDOW_NS:
             return
-        _LESSON_CACHE[path] = (st.st_mtime, lesson)
-        _FILE_SIGNATURES[path] = (st.st_size, st.st_dev, st.st_ino)
+        _LESSON_CACHE[key] = (st.st_mtime, lesson)
+        _FILE_SIGNATURES[key] = (st.st_size, st.st_dev, st.st_ino)
         _disk_cache_dirty = True
-        logger.debug(f"Cached lesson: {path.name}")
+        logger.debug(f"Cached lesson: {os.path.basename(key)}")
     except FileNotFoundError:
-        logger.warning(f"Cannot cache lesson, file not found: {path}")
+        logger.warning(f"Cannot cache lesson, file not found: {key}")
 
 
 def clear_cache() -> None:
@@ -637,54 +686,47 @@ class LessonIndex:
             seen_skill_names.add(stub_skill_name)
             self.lessons.append(lesson)
 
-        # Find both .md and .mdc files
-        lesson_files = list(directory.rglob("*.md")) + list(directory.rglob("*.mdc"))
+        # Single-pass os.scandir walk collecting .md before .mdc, pruning
+        # hidden subdirs (.git, .trash, ...) and *worktree subdirs before
+        # descending, and computing realpath/relative path once per file.
+        manifest_skill_path_strs = (
+            {os.fspath(p) for p in manifest_skill_paths}
+            if manifest_skill_paths
+            else None
+        )
 
-        # Exclusion patterns for directories that shouldn't be indexed
-        # Worktrees often contain symlinked/copied lesson directories
-        excluded_patterns = ["worktree/", "/.git/"]
-
-        for lesson_file in lesson_files:
-            if lesson_file in manifest_skill_paths:
-                continue
-
-            # Skip special files
-            if lesson_file.name.lower() in ("readme.md", "todo.md"):
-                continue
-            if "template" in lesson_file.name.lower():
-                continue
-
-            # Skip files in excluded directories (worktrees, .git, etc.) below
-            # the scan root. Test the path relative to the root: a root that
-            # itself lives under e.g. ~/src/gptme-worktree/ must still index.
-            rel_path_str = "/" + (_rel_posix(lesson_file, directory) or "")
-            if any(pattern in rel_path_str for pattern in excluded_patterns):
-                logger.debug(f"Skipping lesson in excluded directory: {lesson_file}")
-                continue
-
-            # Skip files in hidden subdirectories below the scan root.
-            # E.g. ~/.claude/skills/.trash/<snap>/<skill>/SKILL.md should not win
-            # over the live copy. The scan root itself may be hidden (e.g.
-            # ~/.claude/skills) — only sub-components are checked.
-            if self._is_in_hidden_subdir(directory, lesson_file):
-                logger.debug(f"Skipping lesson in hidden subdirectory: {lesson_file}")
-                continue
-
+        for (
+            entry_path,
+            name,
+            relative_name,
+            resolved_path,
+            dir_entry,
+        ) in self._scan_lesson_files(directory, manifest_skill_path_strs):
             # Check the slot without reserving it: the slot is reserved only
             # once this copy loads cleanly, so a malformed copy cannot block a
             # valid copy at the same relative path in a later directory.
-            if not self._claim_lesson_slot(
-                lesson_file,
-                directory,
-                seen_paths,
-                seen_rel_paths,
-                reserve=False,
-            ):
+            if resolved_path in seen_paths:
+                logger.debug(
+                    f"Skipping duplicate lesson: {relative_name} "
+                    f"(resolves to already indexed file)"
+                )
+                skipped_duplicates += 1
+                continue
+            if relative_name in seen_rel_paths:
+                logger.debug(
+                    f"Skipping duplicate lesson: {relative_name} "
+                    f"(same relative path already indexed from earlier directory)"
+                )
                 skipped_duplicates += 1
                 continue
 
             try:
-                lesson, from_cache = self._load_lesson_file(lesson_file)
+                st: os.stat_result | None = dir_entry.stat(follow_symlinks=True)
+            except OSError:
+                st = None
+
+            try:
+                lesson, from_cache = self._load_lesson_file(entry_path, stat_result=st)
                 if from_cache:
                     cache_hits += 1
                 else:
@@ -692,21 +734,22 @@ class LessonIndex:
             except Exception as e:
                 # Parse failures must not reserve the skill name: a later,
                 # valid copy of the same skill should still be indexed.
-                logger.warning(f"Failed to parse lesson {lesson_file}: {e}")
+                logger.warning(f"Failed to parse lesson {entry_path}: {e}")
                 continue
 
+            is_skill_file = name.upper() == "SKILL.MD"
             if lesson.malformed_frontmatter:
                 # Do not reserve the path: a valid copy in a later root wins.
                 # Preserve ordinary body-only lessons if no valid copy exists;
                 # malformed skills still require usable frontmatter as before.
-                if lesson_file.name.upper() != "SKILL.MD":
+                if not is_skill_file:
                     fallback_lessons.append((directory, lesson))
                     if lesson.ambiguous_frontmatter:
-                        logger.debug("Using default lesson metadata: %s", lesson_file)
+                        logger.debug("Using default lesson metadata: %s", entry_path)
                     else:
-                        logger.warning("Malformed lesson frontmatter: %s", lesson_file)
+                        logger.warning("Malformed lesson frontmatter: %s", entry_path)
                 else:
-                    logger.warning("Malformed lesson frontmatter: %s", lesson_file)
+                    logger.warning("Malformed lesson frontmatter: %s", entry_path)
                 continue
 
             # Skills are identified by their declared name, not by file path:
@@ -715,7 +758,7 @@ class LessonIndex:
             # versioned skill packs). The name is reserved only after the
             # lesson parses cleanly.
             skill_name: str | None = None
-            if lesson_file.name.upper() == "SKILL.MD":
+            if is_skill_file:
                 if lesson.metadata.name:
                     skill_name = lesson.metadata.name.lower()
                 else:
@@ -723,6 +766,7 @@ class LessonIndex:
                     # failed to parse. The re-read is guarded — the file can
                     # change or disappear between parse and this check, and an
                     # unhandled error here would abort the whole index build.
+                    lesson_file = Path(entry_path)
                     try:
                         has_frontmatter = has_frontmatter_fence(
                             lesson_file.read_text(encoding="utf-8")
@@ -743,7 +787,8 @@ class LessonIndex:
                     skill_name = lesson_file.parent.name.lower()
 
             # Loaded cleanly: now reserve the path slot (first valid copy wins).
-            self._claim_lesson_slot(lesson_file, directory, seen_paths, seen_rel_paths)
+            seen_paths.add(resolved_path)
+            seen_rel_paths.add(relative_name)
             if skill_name is not None and skill_name in seen_skill_names:
                 logger.debug(
                     f"Skipping duplicate skill: {skill_name} "
@@ -755,7 +800,7 @@ class LessonIndex:
             # Filter based on status - only include active lessons
             if lesson.metadata.status != "active":
                 logger.debug(
-                    "Skipping %s lesson: %s", lesson.metadata.status, lesson_file
+                    "Skipping %s lesson: %s", lesson.metadata.status, entry_path
                 )
                 continue
 
@@ -766,14 +811,106 @@ class LessonIndex:
         return cache_hits, cache_misses, skipped_duplicates
 
     @staticmethod
-    def _load_lesson_file(path: Path) -> tuple[Lesson, bool]:
+    def _scan_lesson_files(
+        directory: Path,
+        skip_paths: set[str] | None = None,
+    ) -> list[tuple[str, str, str, str, os.DirEntry[str]]]:
+        """Single-pass directory walk for ``*.md`` and ``*.mdc`` files.
+
+        Preserves ``Path.rglob`` semantics (does not follow directory symlinks,
+        returns ``.md`` before ``.mdc``) while pruning hidden and ``*worktree``
+        subdirectories before descending and computing ``realpath`` and
+        relative POSIX paths once per entry without redundant ``lstat`` calls.
+        """
+        md_entries: list[tuple[str, str, str, str, os.DirEntry[str]]] = []
+        mdc_entries: list[tuple[str, str, str, str, os.DirEntry[str]]] = []
+        root_str = os.fspath(directory)
+        stack: list[tuple[str, str, str]] = [(root_str, "", _realpath_dir(root_str))]
+
+        while stack:
+            dirpath, rel_prefix, dir_real = stack.pop()
+            dir_real_prefix = (
+                dir_real if dir_real.endswith(os.sep) else dir_real + os.sep
+            )
+            try:
+                with os.scandir(dirpath) as it:
+                    for entry in it:
+                        name = entry.name
+                        try:
+                            is_dir = entry.is_dir(follow_symlinks=False)
+                        except OSError:
+                            continue
+                        if is_dir:
+                            # Skip hidden subdirs (.git, .trash, ...) and
+                            # *worktree subdirs below the scan root.
+                            if name.startswith(".") or name.endswith("worktree"):
+                                logger.debug(
+                                    f"Skipping excluded subdirectory: {entry.path}"
+                                )
+                                continue
+                            stack.append(
+                                (
+                                    entry.path,
+                                    f"{rel_prefix}{name}/",
+                                    f"{dir_real_prefix}{name}",
+                                )
+                            )
+                            continue
+
+                        is_md = name.endswith(".md")
+                        if not is_md and not name.endswith(".mdc"):
+                            continue
+
+                        entry_path = entry.path
+                        if skip_paths is not None and entry_path in skip_paths:
+                            continue
+
+                        name_lower = name.lower()
+                        if (
+                            name_lower in ("readme.md", "todo.md")
+                            or "template" in name_lower
+                        ):
+                            continue
+
+                        try:
+                            is_symlink = entry.is_symlink()
+                        except OSError:
+                            is_symlink = False
+
+                        resolved_path = (
+                            os.path.realpath(entry_path)
+                            if is_symlink
+                            else f"{dir_real_prefix}{name}"
+                        )
+                        item = (
+                            entry_path,
+                            name,
+                            f"{rel_prefix}{name}",
+                            resolved_path,
+                            entry,
+                        )
+                        if is_md:
+                            md_entries.append(item)
+                        else:
+                            mdc_entries.append(item)
+            except OSError:
+                continue
+
+        md_entries.extend(mdc_entries)
+        return md_entries
+
+    @staticmethod
+    def _load_lesson_file(
+        path: Path | str, stat_result: os.stat_result | None = None
+    ) -> tuple[Lesson, bool]:
         """Load a lesson file, using the cache when possible."""
-        lesson = _get_cached_lesson(path)
+        lesson = _get_cached_lesson(path, stat_result=stat_result)
         if lesson is not None:
             return lesson, True
 
-        lesson = parse_lesson(path)
-        _cache_lesson(path, lesson)
+        lesson_path = path if isinstance(path, Path) else Path(path)
+        lesson = parse_lesson(lesson_path)
+        _cache_lesson(lesson_path, lesson)
         return lesson, False
 
     @staticmethod
@@ -1047,7 +1184,15 @@ def active_matches(index: "LessonIndex", matches: list) -> list:
     dedup, truncation, dropout logging and budgets, so an archived or
     deprecated skill neither takes a slot nor is recorded as injected.
     """
+    materialized = False
+    is_real_index = isinstance(index, LessonIndex)
     for match in matches:
         if match.lesson.is_stub:
-            match.lesson = index.materialize_lesson(match.lesson)
+            if is_real_index:
+                match.lesson = index.materialize_lesson(match.lesson, persist=False)
+            else:
+                match.lesson = index.materialize_lesson(match.lesson)
+            materialized = True
+    if materialized and is_real_index:
+        _save_disk_cache()
     return [m for m in matches if m.lesson.metadata.status == "active"]
