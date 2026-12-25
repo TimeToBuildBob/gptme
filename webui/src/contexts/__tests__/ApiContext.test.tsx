@@ -425,8 +425,9 @@ describe('ApiProvider mobile auto-connect', () => {
         expect(mockUpdateServer).not.toHaveBeenCalled();
       });
 
-      it('marks it when what holds 5700 cannot be read from here (not a gptme server)', async () => {
-        // An unrelated program does not answer the preflight, so `fetch` rejects.
+      it('leaves it alone when what holds 5700 cannot be read from here (network or CORS failure)', async () => {
+        // A refused preflight and a dropped connection both make `fetch` reject.
+        // A user's own server that refuses this origin must keep its token.
         const fetchMock = jest.fn().mockRejectedValue(new TypeError('fetch failed'));
         (globalThis as unknown as { fetch: unknown }).fetch = fetchMock;
         unmarkedLocal();
@@ -434,9 +435,9 @@ describe('ApiProvider mobile auto-connect', () => {
 
         renderProvider();
 
-        await waitFor(() => {
-          expect(mockUpdateServer).toHaveBeenCalledWith('server-1', { sidecarManaged: true });
-        });
+        await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(mockUpdateServer).not.toHaveBeenCalled();
       });
 
       it('leaves it alone when what holds 5700 is only slow to answer', async () => {

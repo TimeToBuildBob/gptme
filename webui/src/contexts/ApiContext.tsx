@@ -828,14 +828,15 @@ export function ApiProvider({
   // the app's token from a build that did not mark it, and the two look alike.
   // The app's token rotates every launch, so what holds 5700 now refuses it; the
   // user's own token is accepted by their server. Ask it once, and mark the
-  // entry unless the token is accepted, so the app's server is followed.
+  // entry only when the answer is a refusal (401 or 403), so the app's server is
+  // followed. No answer (a timeout, a network error, a CORS refusal) marks
+  // nothing: the saved token is never replaced on a guess.
   //
   // Only the selected entry is asked, at the URL the user saved: that is where
   // the app is about to send its token anyway, so the probe discloses nothing
   // new. An unselected entry is asked once the user selects it. A user's own
-  // token that what holds 5700 refuses or cannot be asked cannot be told from
-  // the app's old token; the entry is unusable with it either way, so it
-  // follows the app's server.
+  // token that what holds 5700 refuses cannot be told from the app's old token;
+  // the entry is unusable with it either way, so it follows the app's server.
   const probedUnmarkedRef = useRef(new Set<string>());
   useEffect(() => {
     if (!tauriServerStatus || tauriServerStatus.existing_server_detected) return;
@@ -871,14 +872,12 @@ export function ApiProvider({
       .then((response) => {
         if (response.status === 401 || response.status === 403) markIfUnchanged();
       })
-      .catch((error: unknown) => {
-        // Too slow says nothing about the token (a server that is starting up).
-        if (error instanceof DOMException && error.name === 'AbortError') return;
-        // Not readable from here: nothing answered, or a program that is not a
-        // gptme server and so refuses the preflight the webview sends first.
-        // The app cannot use what holds 5700 with this token either, so the
-        // entry follows the app's own server.
-        markIfUnchanged();
+      .catch(() => {
+        // Only an answer of 401 or 403 says the token is not the user's own. A
+        // timeout, a network error and a CORS or preflight refusal all look like
+        // a rejected `fetch` here, and none says what the saved token is for: a
+        // user's own server that refuses this origin would lose its token. Leave
+        // the entry as it is; it is asked again when the app's port changes.
       });
   }, [activeServer, tauriServerStatus]);
 
