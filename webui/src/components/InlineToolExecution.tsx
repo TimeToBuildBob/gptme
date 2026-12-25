@@ -105,7 +105,10 @@ export function InlineToolExecution({
     }
   }, [executingTool, turnOpen]);
 
-  const tool = cardUp ? (executingTool ?? lastTool) : null;
+  // Derived here, not only reset by the effect above: that runs after paint, so
+  // a turn that closes together with its last tool would show the finished card
+  // for one more frame.
+  const tool = cardUp && (executingTool || turnOpen) ? (executingTool ?? lastTool) : null;
   const running = executingTool !== null;
   // This tool's result. Null while it runs, and when its completion was missed
   // during a disconnect: then the card says neither completed nor failed.

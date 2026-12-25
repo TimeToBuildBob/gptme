@@ -1,4 +1,5 @@
 import '@testing-library/jest-dom';
+import { Profiler } from 'react';
 import { act, render, screen } from '@testing-library/react';
 import { observable } from '@legendapp/state';
 import { EXECUTING_CARD_DELAY_MS, InlineToolExecution } from '../InlineToolExecution';
@@ -201,5 +202,28 @@ describe('InlineToolExecution — one card for the turn (gptme/gptme#5736)', () 
       jest.advanceTimersByTime(EXECUTING_CARD_DELAY_MS);
     });
     expect(container.textContent).toContain('echo three');
+  });
+
+  it('does not paint the finished card once more when the turn ends with its tool', () => {
+    const executingTool$ = observable<ExecutingTool | null>(tool('tool-1', 'echo one'));
+    const turnOpen$ = observable(true);
+    // Reads the DOM of each commit, i.e. before that commit's effects run.
+    const painted: string[] = [];
+    const view = render(
+      <Profiler id="card" onRender={() => painted.push(document.body.textContent ?? '')}>
+        <InlineToolExecution executingTool$={executingTool$} turnOpen$={turnOpen$} />
+      </Profiler>
+    );
+    act(() => {
+      jest.advanceTimersByTime(EXECUTING_CARD_DELAY_MS);
+    });
+    expect(view.container.textContent).toContain('echo one');
+    painted.length = 0;
+    act(() => {
+      executingTool$.set(null);
+      turnOpen$.set(false);
+    });
+    expect(painted.length).toBeGreaterThan(0);
+    expect(painted.filter((text) => text.includes('echo one'))).toEqual([]);
   });
 });
