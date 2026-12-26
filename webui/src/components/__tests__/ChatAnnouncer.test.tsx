@@ -88,6 +88,20 @@ it.each([
   expect(region()).toHaveTextContent(said);
 });
 
+it('says a path as the card shows it: a newline as \\n, a leading BOM escaped', () => {
+  act(() =>
+    setPendingTool(id, 'tool-1', {
+      tool: 'save',
+      args: [],
+      content: null,
+      kwargs: { path: '\uFEFF/tmp/a\n/etc/passwd', content: 'x' },
+    } as unknown as ToolUse)
+  );
+  expect(region()).toHaveTextContent(
+    'Run save? \\u{feff}/tmp/a\\n/etc/passwd content: x Press Enter'
+  );
+});
+
 it('says where a long file goes, and every argument after it', () => {
   act(() =>
     setPendingTool(id, 'tool-1', {

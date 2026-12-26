@@ -30,14 +30,23 @@ function announceTool({ tooluse }: NonNullable<ConversationState['pendingTool']>
   // first, and cut each on its own: nobody should approve one that only the card shows.
   const { path, command, ...others } = tooluse.kwargs ?? {};
   const spoken: string[] = [];
-  const add = (value: unknown, name = '') => {
+  // Escape before trimming, as the card does: trim() would drop a leading \uFEFF or a
+  // line separator that the card shows as \u{feff}.
+  const add = (value: unknown, name = '', keepNewlines = true) => {
     if (value === undefined || value === null) return;
     const raw = typeof value === 'string' ? value : JSON.stringify(value);
-    const part = cut(escapeInvisibleChars(raw.trim(), true), MAX_ARGUMENT, 'There is more of it.');
+    const part = cut(
+      escapeInvisibleChars(raw, keepNewlines).trim(),
+      MAX_ARGUMENT,
+      'There is more of it.'
+    );
     // A named argument that is empty (`content: ''` writes an empty file) is still said.
     if (part || name) spoken.push(name + (part || '(empty)'));
   };
-  [path, command].forEach((value) => add(value));
+  // The card shows a path on one line, a newline as `\n`: a break in speech would sound
+  // like two arguments.
+  add(path, '', false);
+  add(command);
   [...(tooluse.args ?? []), tooluse.content].forEach((value) => add(value));
   Object.entries(others).forEach(([key, value]) => {
     // A native call can repeat its content as the keyword argument `content`: say it
@@ -48,7 +57,7 @@ function announceTool({ tooluse }: NonNullable<ConversationState['pendingTool']>
   return [
     `Run ${tooluse.tool}?`,
     // The scope or destination the card shows above the arguments. Never cut.
-    tooluse.confirmation_header && escapeInvisibleChars(tooluse.confirmation_header.trim(), true),
+    tooluse.confirmation_header && escapeInvisibleChars(tooluse.confirmation_header, true).trim(),
     tooluse.guardrail_warning && `Warning: ${tooluse.guardrail_warning}`,
     ...spoken,
     'Press Enter to execute, or Shift+Tab for the other choices.',
