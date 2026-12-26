@@ -122,6 +122,20 @@ function watchUnconfirmedSteer(
   });
 }
 
+/**
+ * The id of a steer for this text whose answer was lost. Enter on an idle chat sends
+ * the text as a normal message; with this id the server knows it already has it.
+ */
+export function unconfirmedSteerId(conversationId: string, text: string): string | undefined {
+  return unconfirmedSteers.get(steerKey(conversationId, text))?.id;
+}
+
+/** The server answered a normal send made with this id: that settles the steer it stood for. */
+export function steerSentAsMessage(conversationId: string, text: string, id: string) {
+  const held = unconfirmedSteers.get(steerKey(conversationId, text));
+  if (held?.id === id) held.forget(true);
+}
+
 /** Mid-turn actions capture the client and conversation that own the request. */
 export function conversationTurnActions(api: IApiClient, conversationId: string) {
   const conversation$ = conversations$.get(conversationId);

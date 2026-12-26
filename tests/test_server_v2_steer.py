@@ -437,3 +437,79 @@ def test_blank_client_id_is_not_kept(setup_conversation, auth_headers):
             ).raise_for_status(),
         )
     assert queued == [None]
+
+
+def _post_message(setup_conversation, auth_headers, content, **extra):
+    port, conversation_id, _ = setup_conversation
+    return requests.post(
+        _url(port, conversation_id),
+        json={"role": "user", "content": content, **extra},
+        headers=auth_headers,
+        timeout=10,
+    )
+
+
+def test_enter_on_an_idle_chat_takes_a_queued_steer_for_that_message(
+    setup_conversation, auth_headers
+):
+    """The steer's answer was lost and the server restarted: its text waits in the queue.
+
+    The client sends the same words as a normal message with the steer's id.
+    """
+    from gptme.dirs import get_logs_dir
+    from gptme.prompt_queue import client_id_is_queued, queue_prompt
+
+    _, conversation_id, _ = setup_conversation
+    logdir = get_logs_dir() / conversation_id
+    queue_prompt(logdir, "use the other file", steer=True, client_id="lost")
+
+    # Another message's id must not take a steer for it, nor must other words.
+    assert _post_message(setup_conversation, auth_headers, "different").ok
+    queue_prompt(logdir, "use the other file", steer=True, client_id="lost2")
+    assert _post_message(
+        setup_conversation, auth_headers, "other words", client_id="lost2"
+    ).ok
+    assert not client_id_is_queued(logdir, "lost")
+    log = _log(setup_conversation, auth_headers)
+    assert log.count(("user", "use the other file")) == 2  # Both steers delivered.
+
+    queue_prompt(logdir, "send me once", steer=True, client_id="x")
+    answers = [
+        _post_message(
+            setup_conversation, auth_headers, "send me once ", client_id="x"
+        ).json()
+        for _ in range(2)  # The answer to the POST can be lost as well.
+    ]
+    assert answers == [{"status": "ok"}] * 2
+    log = _log(setup_conversation, auth_headers)
+    assert log.count(("user", "send me once")) == 1
+    assert not any(content == "send me once " for _, content in log)
+    assert not client_id_is_queued(logdir, "x")
+
+
+def test_enter_on_an_idle_chat_takes_a_delivered_steer_for_that_message(
+    setup_conversation, auth_headers
+):
+    """The turn delivered the steer while the client still thought it was unconfirmed."""
+    port, conversation_id, _ = setup_conversation
+    _run_turn(
+        setup_conversation,
+        auth_headers,
+        ["First answer.", "Second answer."],
+        lambda: _steer(
+            setup_conversation, auth_headers, "one more thing", client_id="d"
+        ).raise_for_status(),
+    )
+    assert _log(setup_conversation, auth_headers).count(("user", "one more thing")) == 1
+
+    response = _post_message(
+        setup_conversation, auth_headers, "one more thing", client_id="d"
+    )
+    assert response.ok
+    assert _log(setup_conversation, auth_headers).count(("user", "one more thing")) == 1
+
+    # The same words with another id are a new message.
+    assert _post_message(
+        setup_conversation, auth_headers, "one more thing", client_id="e"
+    ).ok
+    assert _log(setup_conversation, auth_headers).count(("user", "one more thing")) == 2

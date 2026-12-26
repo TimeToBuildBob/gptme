@@ -2,7 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApi } from '@/contexts/ApiContext';
 import { useToast } from '@/components/ui/use-toast';
 import type { Message, StreamingMessage } from '@/types/conversation';
-import { conversationTurnActions, ownDeliveredSteer } from '@/utils/conversationTurnActions';
+import {
+  conversationTurnActions,
+  ownDeliveredSteer,
+  steerSentAsMessage,
+  unconfirmedSteerId,
+} from '@/utils/conversationTurnActions';
 import type { ChatOptions } from '@/components/ChatInput';
 import { DEMO_AGENT, demoConversations, getDemoMessages } from '@/democonversations';
 import { isDemoMode } from '@/utils/connectionConfig';
@@ -1221,7 +1226,9 @@ export function useConversation(conversationId: string, serverId?: string) {
         timestamp: new Date().toISOString(),
         ...(filePaths.length > 0 ? { files: filePaths } : {}),
         _status: 'pending',
-        _sendId: crypto.randomUUID(),
+        // A steer whose answer got lost may be queued on the server: its id lets the
+        // server take this send for that message instead of saving the text twice.
+        _sendId: unconfirmedSteerId(conversationId, message) ?? crypto.randomUUID(),
       };
 
       // Add message to conversation (optimistic)
@@ -1330,6 +1337,9 @@ export function useConversation(conversationId: string, serverId?: string) {
         });
         awaitingReply = saved?.awaiting_reply !== false;
         messageSent = true;
+        if (userMessage._sendId) {
+          steerSentAsMessage(conversationId, userMessage.content, userMessage._sendId);
+        }
         hostAnalytics.emitUserMessageSent({
           conversationId,
           hasFiles: (userMessage.files?.length ?? 0) > 0,

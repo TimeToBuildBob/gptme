@@ -3298,6 +3298,19 @@ def _remember_client_id(
             del _saved_client_ids[next(iter(_saved_client_ids))]
 
 
+def _steer_with_id(
+    messages: Iterable[Message], client_id: str, content: str
+) -> Message | None:
+    """The steering message saved with this id and text, if there is one."""
+    wanted = content.strip()
+    for message in messages:
+        if (message.metadata or {}).get(
+            "client_id"
+        ) == client_id and message.content.strip() == wanted:
+            return message
+    return None
+
+
 def _answer_if_still_saved(
     logdir: Path, conversation_id: str, client_id: str, branch: str
 ) -> dict | None:
@@ -3507,17 +3520,41 @@ def api_conversation_post(conversation_id: str):
         else:
             # A steering message the previous turn never reached was sent
             # before this one, so it goes into the log first.
+            # One this request is sending again: the client kept the id of a steer
+            # whose answer got lost, and presses Enter now that the turn is over.
+            sent_as_steer = (
+                _steer_with_id(log.history_log.messages, client_id, msg.content)
+                if client_id
+                else None
+            )
+
             def _append_steered(steered: Message) -> None:
+                nonlocal sent_as_steer
                 steered = log.append(steered)
-                SessionManager.add_event(
-                    conversation_id,
-                    {
-                        "type": "message_added",
-                        "message": msg2dict(steered, log.workspace, log.logdir),
-                    },
-                )
+                steered_id = (steered.metadata or {}).get("client_id")
+                if (
+                    sent_as_steer is None
+                    and client_id
+                    and steered_id == client_id
+                    and steered.content.strip() == msg.content.strip()
+                ):
+                    sent_as_steer = steered
+                event: MessageAddedEvent = {
+                    "type": "message_added",
+                    "message": msg2dict(steered, log.workspace, log.logdir),
+                }
+                if steered_id:
+                    event["client_id"] = steered_id
+                SessionManager.add_event(conversation_id, event)
 
             append_steer_prompts(logdir, _append_steered, branch=log.current_branch)
+            if sent_as_steer is not None:
+                # It is in the log already, so saving it again would say it twice.
+                _remember_client_id(
+                    conversation_id, client_id, branch, sent_as_steer.timestamp
+                )
+                _update_conversation_in_cache(conversation_id)
+                return flask.jsonify({"status": "ok"})
             msg = log.append(msg)
             _remember_client_id(conversation_id, client_id, branch, msg.timestamp)
 

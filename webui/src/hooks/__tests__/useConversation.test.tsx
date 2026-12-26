@@ -240,6 +240,31 @@ describe('useConversation', () => {
     expect(conversations$.get('chat-placeholder')!.pendingSteers.get()).toEqual([]);
   });
 
+  it('sends Enter on an idle chat with the id of a steer whose answer got lost, once', async () => {
+    conversations$.get('chat-placeholder')!.needsInitialStep.set(false);
+    primaryClient.steerConversation = jest.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+    const { result } = renderHook(() => useConversation('chat-placeholder'));
+    await act(async () => {
+      await expect(result.current.steerMessage('use the other file')).rejects.toThrow();
+    });
+    const steerId = (primaryClient.steerConversation as jest.Mock).mock.calls[0][2];
+    expect(steerId).toEqual(expect.any(String));
+
+    // The turn is over (the server restarted): Enter sends a normal message.
+    await act(async () => {
+      await result.current.sendMessage({ message: 'something else' });
+      await result.current.sendMessage({ message: 'use the other file' });
+    });
+    expect(sendMessageApi.mock.calls[0][1]._sendId).not.toBe(steerId);
+    expect(sendMessageApi.mock.calls[1][1]._sendId).toBe(steerId);
+
+    // The server has it now, so the same words later are a new message.
+    await act(async () => {
+      await result.current.sendMessage({ message: 'use the other file' });
+    });
+    expect(sendMessageApi.mock.calls[2][1]._sendId).not.toBe(steerId);
+  });
+
   it('leaves auto-confirm scheduling to the server and clears pending on execution', async () => {
     renderHook(() => useConversation('chat-placeholder'));
     await waitFor(() => expect(eventHandlers).toBeDefined());
