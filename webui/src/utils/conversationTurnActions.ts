@@ -145,9 +145,11 @@ export function conversationTurnActions(api: IApiClient, conversationId: string)
     const before = copies();
     try {
       await api.steerConversation(conversationId, message, id);
-      // The server has the message: settle the entry now holding this text too,
-      // which another retry may have put in place of the one captured at start.
-      unconfirmedSteers.get(steerKey(conversationId, message))?.forget(true);
+      // The server has the message: settle the entry now holding it too, which another
+      // retry may have put in place of the one captured at start. A newer message with
+      // the same text has its own id and is not this one.
+      const held = unconfirmedSteers.get(steerKey(conversationId, message));
+      if (held?.id === id) held.forget(true);
       earlier?.forget(true);
       return true;
     } catch (error) {

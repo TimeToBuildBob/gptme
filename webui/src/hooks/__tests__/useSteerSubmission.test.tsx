@@ -217,6 +217,27 @@ describe('a steer whose answer was lost', () => {
     expect(ids()[3]).not.toBe(ids()[0]);
   });
 
+  it('does not settle a newer message with the same text when an old retry is answered', async () => {
+    let answer: () => void = () => {};
+    steerConversation
+      .mockRejectedValueOnce(lost) // the original send
+      .mockReturnValueOnce(new Promise<void>((resolve) => (answer = resolve))) // retry, slow
+      .mockRejectedValueOnce(lost) // the same text typed again once it had arrived
+      .mockResolvedValue(undefined);
+    await expect(steer('be brief')).rejects.toThrow('Failed to fetch');
+    const slow = steer('be brief');
+    await act(async () => arrive('be brief'));
+    await expect(steer('be brief')).rejects.toThrow('Failed to fetch');
+    expect(ids()[2]).not.toBe(ids()[0]);
+    await act(async () => {
+      answer();
+      await slow;
+    });
+    // The new message is still unconfirmed, so sending it again keeps its id.
+    await expect(steer('be brief')).resolves.toBe(true);
+    expect(ids()[3]).toBe(ids()[2]);
+  });
+
   it('stops waiting for a message that never got to the server', async () => {
     jest.useFakeTimers();
     try {
