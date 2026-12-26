@@ -10,9 +10,13 @@ jest.mock('@/components/ui/use-toast', () => ({ useToast: () => ({ toast: jest.f
 const lost = new TypeError('Failed to fetch');
 const options = {} as never;
 
+// Each test gets its own conversation: unconfirmed steers outlive the store reset.
+let chat = 'steer-chat';
+let chats = 0;
+
 function arrive(content: string) {
   conversations$
-    .get('steer-chat')!
+    .get(chat)!
     .data.log.push({ role: 'user', content, timestamp: '2026-12-26T08:00:00Z' });
 }
 
@@ -23,11 +27,11 @@ describe('a steer whose answer was lost', () => {
   beforeEach(() => {
     jest.spyOn(console, 'error').mockImplementation(() => {});
     steerConversation.mockReset();
-    conversations$.delete('steer-chat');
-    initConversation('steer-chat');
+    chat = `steer-chat-${++chats}`;
+    initConversation(chat);
     steer = conversationTurnActions(
       { steerConversation } as unknown as IApiClient,
-      'steer-chat'
+      chat
     ).steerMessage;
   });
 
@@ -131,12 +135,10 @@ describe('a steer whose answer was lost', () => {
 
   it('stays in the composer when older history has the same text', async () => {
     steerConversation.mockRejectedValue(lost);
-    conversations$.get('steer-chat')!.logOffset.set(1);
+    conversations$.get(chat)!.logOffset.set(1);
     const { result } = renderComposer();
     await act(() => result.current.submitSteer('be brief', options, steer));
-    await act(async () =>
-      prependLogPage('steer-chat', [{ role: 'user', content: 'be brief' }], 0, false)
-    );
+    await act(async () => prependLogPage(chat, [{ role: 'user', content: 'be brief' }], 0, false));
     expect(result.current.text).toBe('be brief');
     await act(async () => arrive('be brief'));
     expect(result.current.text).toBe('');
@@ -189,6 +191,25 @@ describe('a steer whose answer was lost', () => {
     // Its retry identity is gone, so asking again is a new message.
     await expect(steer('be brief')).rejects.toThrow();
     expect(ids()[2]).not.toBe(ids()[0]);
+  });
+
+  it('forgets the replacement id when an earlier retry is the one answered', async () => {
+    let answer: () => void = () => {};
+    steerConversation
+      .mockRejectedValueOnce(lost) // the original send
+      .mockReturnValueOnce(new Promise<void>((resolve) => (answer = resolve))) // retry 1, slow
+      .mockRejectedValueOnce(lost) // retry 2 fails and replaces the entry
+      .mockResolvedValue(undefined);
+    await expect(steer('be brief')).rejects.toThrow('Failed to fetch');
+    const slow = steer('be brief');
+    await expect(steer('be brief')).rejects.toThrow('Failed to fetch');
+    await act(async () => {
+      answer();
+      await slow;
+    });
+    // The server has the message; asking again is a new one.
+    await expect(steer('be brief')).resolves.toBe(true);
+    expect(ids()[3]).not.toBe(ids()[0]);
   });
 
   it('stops waiting for a message that never got to the server', async () => {

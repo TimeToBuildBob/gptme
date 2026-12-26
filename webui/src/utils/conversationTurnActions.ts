@@ -134,6 +134,9 @@ export function conversationTurnActions(api: IApiClient, conversationId: string)
     const before = copies();
     try {
       await api.steerConversation(conversationId, message, id);
+      // The server has the message: settle the entry now holding this text too,
+      // which another retry may have put in place of the one captured at start.
+      unconfirmedSteers.get(steerKey(conversationId, message))?.forget(true);
       earlier?.forget(true);
       return true;
     } catch (error) {
