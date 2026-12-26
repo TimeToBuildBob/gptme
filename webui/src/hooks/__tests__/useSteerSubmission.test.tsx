@@ -1,7 +1,12 @@
 import { act, renderHook } from '@testing-library/react';
 import { useState } from 'react';
 import { useSteerSubmission } from '@/hooks/useSteerSubmission';
-import { conversations$, initConversation, prependLogPage } from '@/stores/conversations';
+import {
+  conversations$,
+  initConversation,
+  prependLogPage,
+  setGenerating,
+} from '@/stores/conversations';
 import { conversationTurnActions } from '@/utils/conversationTurnActions';
 import { ApiClientError, type IApiClient } from '@/utils/api';
 
@@ -225,6 +230,26 @@ describe('a steer whose answer was lost', () => {
       expect(result.current.text).toBe('be brief');
       await expect(steer('be brief')).rejects.toThrow();
       expect(ids()[1]).not.toBe(ids()[0]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('keeps its id past the wait while the turn is still running', async () => {
+    jest.useFakeTimers();
+    try {
+      steerConversation.mockRejectedValueOnce(lost).mockResolvedValue(undefined);
+      setGenerating(chat, true);
+      await expect(steer('be brief')).rejects.toThrow();
+      act(() => {
+        jest.advanceTimersByTime(95 * 60_000);
+      });
+      await expect(steer('be brief')).resolves.toBe(true);
+      expect(ids()[1]).toBe(ids()[0]);
+      // The turn is over and the answer came: the next one is a new message.
+      setGenerating(chat, false);
+      await expect(steer('be brief')).resolves.toBe(true);
+      expect(ids()[2]).not.toBe(ids()[0]);
     } finally {
       jest.useRealTimers();
     }

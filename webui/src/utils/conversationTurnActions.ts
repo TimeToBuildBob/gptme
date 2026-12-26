@@ -3,6 +3,7 @@ import { ApiClientError, type IApiClient, type ElicitationResponse } from '@/uti
 import {
   addPendingSteer,
   conversations$,
+  hasLiveLogWrites,
   removePendingSteer,
   setElicitationSubmitting,
   setGenerating,
@@ -59,7 +60,7 @@ type UnconfirmedSteer = {
 const unconfirmedSteers = new Map<string, UnconfirmedSteer>();
 const steerKey = (conversationId: string, text: string) => `${conversationId}\0${text}`;
 
-/** After this, a message with the same text is taken for a new one. */
+/** After this, with no turn running, a message with the same text is taken for a new one. */
 const UNCONFIRMED_STEER_MS = 30 * 60_000;
 
 function watchUnconfirmedSteer(
@@ -77,6 +78,7 @@ function watchUnconfirmedSteer(
   const inherited = yields ? undefined : current?.handOver();
   return new Promise((resolve) => {
     let dispose = () => {};
+    let timer: ReturnType<typeof setTimeout>;
     const settle = () => {
       resolve();
       inherited?.();
@@ -100,7 +102,16 @@ function watchUnconfirmedSteer(
       },
     };
     const forget = entry.forget;
-    const timer = setTimeout(forget, UNCONFIRMED_STEER_MS);
+    // The server may still hold the message while its turn runs, however long a command takes.
+    const expire = () => {
+      const turn = conversations$.get(conversationId);
+      if (turn?.peek() && (hasLiveLogWrites(conversationId) || turn.toolTurnOpen.peek())) {
+        timer = setTimeout(expire, UNCONFIRMED_STEER_MS);
+      } else {
+        forget();
+      }
+    };
+    timer = setTimeout(expire, UNCONFIRMED_STEER_MS);
     if (!yields) unconfirmedSteers.set(key, entry);
     dispose = observe((event) => {
       if (!arrived()) return;
