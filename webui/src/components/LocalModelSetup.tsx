@@ -93,6 +93,8 @@ export function LocalModelSetup({ baseUrl, authHeader, onReady }: Props) {
       <p className="mt-1 text-muted-foreground">
         {servers.map((server) => server.display_name).join(' and ')}{' '}
         {servers.length > 1 ? 'are' : 'is'} running here. You need no API key or account.
+        {servers.some((server) => server.name === 'ollama') &&
+          ' If the model’s window in Ollama is too small, gptme adds a copy with a larger one. It takes no extra disk space.'}
       </p>
       <div className="mt-3 flex flex-col gap-2">
         <Label htmlFor="setup-local-model">Model</Label>
@@ -115,7 +117,7 @@ export function LocalModelSetup({ baseUrl, authHeader, onReady }: Props) {
           </p>
         )}
         <Button onClick={() => void save()} disabled={saving}>
-          {saving ? 'Saving...' : 'Use this model'}
+          {saving ? 'Loading the model...' : 'Use this model'}
         </Button>
       </div>
     </div>
