@@ -370,9 +370,11 @@ class TestBudgetOrder:
         )
         monkeypatch.chdir(tmp_path)
         lessons = [
-            lesson for lesson in LessonIndex().lessons if "python" in lesson.description
+            lesson
+            for lesson in LessonIndex().lessons
+            if lesson.path == rules / "py.mdc"
         ]
-        assert lessons
+        assert [lesson.metadata.priority for lesson in lessons] == [1]
         matches = [MatchResult(lesson, 1.0, []) for lesson in lessons]
         assert budget_order(matches, lambda lesson, guards: False) == matches
 
