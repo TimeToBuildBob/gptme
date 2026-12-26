@@ -128,7 +128,7 @@ describe('MessageFiles', () => {
     ['application/zip', null],
   ])('opens %s in a tab as %s', async (type, shown) => {
     const blob = answer(type);
-    const tab = { opener: window, location: { href: '' }, close: jest.fn() };
+    const tab = { opener: window, location: { href: '' }, close: jest.fn(), closed: true };
     window.open = jest.fn(() => tab as unknown as Window);
     show('attachments/a.bin');
     fireEvent.click(screen.getByTitle('Open in new tab'));
