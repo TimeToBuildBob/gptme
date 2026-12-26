@@ -61,6 +61,7 @@ type PendingTool = PendingToolCall & {
 
 type Action =
   | { type: 'DISCONNECTED'; reason: string }
+  | { type: 'SERVER_BACK' }
   | { type: 'ADD_MESSAGE'; msg: Message }
   | { type: 'LOAD_CONVERSATION'; convId: string; msgs: Message[] }
   | { type: 'RESET_CONVERSATION'; convId: string }
@@ -164,6 +165,8 @@ function reducer(state: State, action: Action): State {
   switch (action.type) {
     case 'DISCONNECTED':
       return { ...state, online: false, status: action.reason };
+    case 'SERVER_BACK':
+      return { ...state, online: true, status: '● Connected' };
     case 'ADD_MESSAGE':
       return { ...state, msgs: [...state.msgs, action.msg] };
     case 'LOAD_CONVERSATION':
@@ -516,6 +519,8 @@ export default function ExtensionChat() {
   // Bumped by every connect, so an older one still waiting for the server gives up.
   const connectRunRef = useRef(0);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // The server stopped answering after the panel had connected.
+  const serverLostRef = useRef(false);
 
   const refreshHistory = useCallback(async () => {
     dispatch({ type: 'HISTORY_LOADING' });
@@ -787,6 +792,7 @@ export default function ExtensionChat() {
     const run = ++connectRunRef.current;
     const stale = () => run !== connectRunRef.current;
     clearTimeout(retryTimerRef.current);
+    serverLostRef.current = false;
     try {
       const pingResp = await sendToBg({ type: 'PING' });
       if (stale()) return;
@@ -903,6 +909,39 @@ export default function ExtensionChat() {
       connectRunRef.current += 1;
     };
   }, [connect, dropStream, markServerSwitch]);
+
+  // Once connected, keep asking whether the server still answers: an idle panel
+  // has no stream that would tell. Its return leaves the conversation alone, for a
+  // reload would drop a question that failed to send.
+  useEffect(() => {
+    if (!state.online && !serverLostRef.current) return;
+    let misses = 0;
+    let asking = false;
+    const timer = setInterval(async () => {
+      // A turn has its own recovery, and `connect` its own retries.
+      if (asking || document.hidden) return;
+      if (state.online ? busyRef.current : !serverLostRef.current) return;
+      asking = true;
+      const run = connectRunRef.current;
+      const ok = await sendToBg({ type: 'PING' }).then(
+        (resp) => Boolean(resp.ok),
+        () => false
+      );
+      asking = false;
+      // A send or a new connect has started since: this answer is about the past.
+      if (run !== connectRunRef.current) return;
+      misses = ok ? 0 : misses + 1;
+      if (ok && serverLostRef.current) {
+        serverLostRef.current = false;
+        dispatch({ type: 'SERVER_BACK' });
+      } else if (misses >= 2 && state.online) {
+        // Two in a row, so that one slow answer doesn't close the panel.
+        serverLostRef.current = true;
+        dispatch({ type: 'DISCONNECTED', reason: OFFLINE });
+      }
+    }, RETRY_MS);
+    return () => clearInterval(timer);
+  }, [state.online]);
 
   const loadConversation = useCallback(
     async (convId: string) => {

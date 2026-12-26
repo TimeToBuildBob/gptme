@@ -998,6 +998,27 @@ describe('first use', () => {
     expect(screen.getByText('● Connected')).toBeInTheDocument();
   });
 
+  it('says so when the server stops, and keeps an unsent question when it returns', async () => {
+    render(<ExtensionChat />);
+    expect(await screen.findByText('● Connected')).toBeInTheDocument();
+    await send('hello');
+    await worker({ type: 'ERROR', error: 'Failed to fetch' });
+    await worker({ type: 'ERROR', error: 'Failed to fetch' });
+    expect(screen.getByRole('textbox')).toBeEnabled();
+
+    // One missed answer is not a stopped server.
+    answers.PING = { ok: false };
+    await act(async () => jest.advanceTimersByTimeAsync(3000));
+    expect(screen.getByText('● Connected')).toBeInTheDocument();
+    await act(async () => jest.advanceTimersByTimeAsync(3000));
+    expect(screen.getByText(/Server offline — run `gptme-server`/)).toBeInTheDocument();
+
+    delete answers.PING;
+    await act(async () => jest.advanceTimersByTimeAsync(3000));
+    expect(screen.getByText('● Connected')).toBeInTheDocument();
+    expect(screen.getByText('hello')).toBeInTheDocument();
+  });
+
   it('keeps trying when the server fails to start a conversation', async () => {
     answers.CREATE_CONV = { ok: false, error: 'Failed to fetch' };
     render(<ExtensionChat />);
