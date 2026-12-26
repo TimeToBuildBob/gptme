@@ -15,6 +15,7 @@ const mockFetch = jest.fn();
 const mockInvokeTauri = jest.fn();
 const mockProcessConnectionFromHash = jest.fn();
 const mockIsDemoMode = jest.fn(() => false);
+const mockRedeemPairingCode = jest.fn();
 const isConnected$ = observable(false);
 const lastConnectionResult$ = observable<null | {
   ok: boolean;
@@ -105,6 +106,7 @@ jest.mock('@/utils/connectionConfig', () => ({
   processConnectionFromHash: (...args: unknown[]) => mockProcessConnectionFromHash(...args),
   isDemoMode: () => mockIsDemoMode(),
   isCloudApiBaseUrl: (url: string) => mockIsCloudApiBaseUrl(url),
+  redeemPairingCode: (...args: unknown[]) => mockRedeemPairingCode(...args),
 }));
 
 jest.mock('@legendapp/state/react', () => ({
@@ -211,6 +213,7 @@ describe('SetupWizard', () => {
     mockFetch.mockReset();
     mockInvokeTauri.mockReset();
     mockProcessConnectionFromHash.mockReset();
+    mockRedeemPairingCode.mockReset();
     mockIsDemoMode.mockReturnValue(false);
     mockActiveServer.mockReturnValue({ id: 'cloud-server-1' });
     mockIsCloudApiBaseUrl.mockImplementation((url: string) => {
@@ -1430,7 +1433,7 @@ describe('SetupWizard', () => {
     fireEvent.change(screen.getByPlaceholderText('https://gptme.example.com'), {
       target: { value: 'https://gptme.example.com/' },
     });
-    fireEvent.change(screen.getByPlaceholderText('API token'), {
+    fireEvent.change(screen.getByPlaceholderText('or API token'), {
       target: { value: 'secret-token' },
     });
     fireEvent.click(screen.getByRole('button', { name: /connect/i }));
@@ -1442,6 +1445,85 @@ describe('SetupWizard', () => {
         useAuthToken: true,
       });
     });
+  });
+
+  it('pairs with a code instead of a token during tauri mobile setup', async () => {
+    mockIsTauriEnvironment.mockReturnValue(true);
+    mockUseTauriServerStatus.mockReturnValue({
+      isLoading: false,
+      managesLocalServer: false,
+      serverStatus: {
+        running: false,
+        port: 5700,
+        port_available: false,
+        manages_local_server: false,
+      },
+    });
+    mockConnect.mockResolvedValue(undefined);
+    mockRedeemPairingCode.mockResolvedValue('the-device-key');
+
+    render(
+      <SettingsProvider>
+        <SetupWizard />
+      </SettingsProvider>
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /get started/i }));
+    fireEvent.click(screen.getByRole('button', { name: /remote server/i }));
+    fireEvent.change(screen.getByPlaceholderText('https://gptme.example.com'), {
+      target: { value: 'http://192.168.1.20:5700/' },
+    });
+    fireEvent.change(screen.getByPlaceholderText(/pairing code/i), {
+      target: { value: ' ABCD-2345 ' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /connect/i }));
+
+    await waitFor(() => {
+      expect(mockConnect).toHaveBeenCalledWith({
+        baseUrl: 'http://192.168.1.20:5700',
+        authToken: 'the-device-key',
+        useAuthToken: true,
+      });
+    });
+    expect(mockRedeemPairingCode).toHaveBeenCalledWith(
+      'http://192.168.1.20:5700',
+      'ABCD-2345',
+      'gptme app'
+    );
+  });
+
+  it('does not connect when the pairing code is refused', async () => {
+    mockIsTauriEnvironment.mockReturnValue(true);
+    mockUseTauriServerStatus.mockReturnValue({
+      isLoading: false,
+      managesLocalServer: false,
+      serverStatus: {
+        running: false,
+        port: 5700,
+        port_available: false,
+        manages_local_server: false,
+      },
+    });
+    mockRedeemPairingCode.mockRejectedValue(new Error('That code has expired.'));
+
+    render(
+      <SettingsProvider>
+        <SetupWizard />
+      </SettingsProvider>
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /get started/i }));
+    fireEvent.click(screen.getByRole('button', { name: /remote server/i }));
+    fireEvent.change(screen.getByPlaceholderText('https://gptme.example.com'), {
+      target: { value: 'http://192.168.1.20:5700' },
+    });
+    fireEvent.change(screen.getByPlaceholderText(/pairing code/i), {
+      target: { value: 'ABCD-2345' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /connect/i }));
+
+    expect(await screen.findByText('That code has expired.')).toBeInTheDocument();
+    expect(mockConnect).not.toHaveBeenCalled();
   });
 
   it('submits remote server form when pressing Enter in the URL field', async () => {

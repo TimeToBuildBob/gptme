@@ -253,6 +253,32 @@ function getExchangeUrl(): string {
 }
 
 /**
+ * Send a pairing code to `baseUrl` and return the key it makes for this device.
+ * The code is single-use; the key is what gets stored.
+ */
+export async function redeemPairingCode(
+  baseUrl: string,
+  code: string,
+  deviceName: string
+): Promise<string> {
+  let response: Response;
+  try {
+    response = await fetch(`${trimTrailingSlash(baseUrl)}/api/v2/auth/pair`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code, name: deviceName }),
+    });
+  } catch {
+    throw new Error(`Cannot reach ${baseUrl} to pair. Check that the server is running.`);
+  }
+  if (!response.ok) {
+    const body = (await response.json().catch(() => ({}))) as { error?: string };
+    throw new Error(body.error || `Pairing failed (${response.status}).`);
+  }
+  return ((await response.json()) as { key: string }).key;
+}
+
+/**
  * Trade a pairing code (`#pair=CODE`, from `gptme-server pair` or a QR code) for
  * a key that belongs to this device alone. The key outlives server restarts; the
  * code is single-use and worthless afterwards, so a link left in history is safe.
@@ -278,24 +304,13 @@ async function pairWithCode(code: string, hash?: string): Promise<ConnectionConf
   }
   baseUrl = trimTrailingSlash(baseUrl);
 
-  let response: Response;
+  let key: string;
   try {
-    response = await fetch(`${baseUrl}/api/v2/auth/pair`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code, name: 'This browser' }),
-    });
-  } catch {
-    throw new Error(`Cannot reach ${baseUrl} to pair. Check that the server is running.`);
+    key = await redeemPairingCode(baseUrl, code, 'This browser');
   } finally {
     // Used or not, the code does not stay in the address bar.
     window.history.replaceState(null, '', window.location.pathname + window.location.search);
   }
-  if (!response.ok) {
-    const body = (await response.json().catch(() => ({}))) as { error?: string };
-    throw new Error(body.error || `Pairing failed (${response.status}).`);
-  }
-  const { key } = (await response.json()) as { key: string };
   const server = findOrCreateServerByUrl(baseUrl, { authToken: key, useAuthToken: true });
   connectServer(server.id);
   setActiveServer(server.id);

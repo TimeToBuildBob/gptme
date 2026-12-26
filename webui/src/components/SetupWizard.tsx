@@ -26,7 +26,12 @@ import { isLocalApiBaseUrl } from '@/utils/openConversationPath';
 import { fetchProviderConfigured } from '@/utils/providerStatus';
 import { isTauriEnvironment, invokeTauri } from '@/utils/tauri';
 import { clearCloudSignInStarted, markCloudSignInStarted } from '@/utils/cloudSignIn';
-import { isCloudApiBaseUrl, isDemoMode, processConnectionFromHash } from '@/utils/connectionConfig';
+import {
+  isCloudApiBaseUrl,
+  isDemoMode,
+  processConnectionFromHash,
+  redeemPairingCode,
+} from '@/utils/connectionConfig';
 import { getActiveServer, sameOriginServer$ } from '@/stores/servers';
 import {
   bumpProviderStatusVersion,
@@ -203,6 +208,7 @@ export function SetupWizard() {
     connectionConfig.baseUrl === 'http://127.0.0.1:5700' ? '' : connectionConfig.baseUrl
   );
   const [remoteAuthToken, setRemoteAuthToken] = useState(connectionConfig.authToken || '');
+  const [remotePairCode, setRemotePairCode] = useState('');
   const [apiKeyProvider, setApiKeyProvider] = useState<ApiKeyProvider>('anthropic');
   const [apiKey, setApiKey] = useState('');
   const [apiKeyModel, setApiKeyModel] = useState('');
@@ -853,10 +859,17 @@ export function SetupWizard() {
     setIsConnecting(true);
     setConnectError(null);
     try {
+      // A pairing code from `gptme-server pair` buys a key of this device's own
+      // that keeps working after the server restarts; the token does not.
+      const pairCode = remotePairCode.trim();
+      const deviceKey = pairCode
+        ? await redeemPairingCode(normalizedBaseUrl, pairCode, 'gptme app')
+        : null;
+      const authToken = deviceKey ?? trimmedAuthToken;
       await connect({
         baseUrl: normalizedBaseUrl,
-        authToken: trimmedAuthToken || null,
-        useAuthToken: Boolean(trimmedAuthToken),
+        authToken: authToken || null,
+        useAuthToken: Boolean(authToken),
       });
       completeSetup();
       setStep('complete');
@@ -1071,7 +1084,20 @@ export function SetupWizard() {
                   />
                   <Input
                     autoComplete="off"
-                    placeholder="API token"
+                    autoCapitalize="characters"
+                    placeholder="Pairing code (from gptme-server pair)"
+                    value={remotePairCode}
+                    onChange={(event) => setRemotePairCode(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' && !isConnecting) {
+                        event.preventDefault();
+                        void handleRemoteSetup();
+                      }
+                    }}
+                  />
+                  <Input
+                    autoComplete="off"
+                    placeholder="or API token"
                     type="password"
                     value={remoteAuthToken}
                     onChange={(event) => setRemoteAuthToken(event.target.value)}
@@ -1083,8 +1109,10 @@ export function SetupWizard() {
                     }}
                   />
                   <p className="text-xs text-muted-foreground">
-                    Paste the server's base URL and the token it printed at startup. Leave the token
-                    empty only if the server runs with auth disabled.
+                    Enter the server's address and the pairing code that{' '}
+                    <code>gptme-server pair</code> shows: the app stays connected after the server
+                    restarts. A token that the server printed at startup works too, until the next
+                    restart. Leave both empty only if the server runs with auth disabled.
                   </p>
                 </div>
               ) : managesLocalServer ? (
