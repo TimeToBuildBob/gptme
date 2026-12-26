@@ -184,13 +184,18 @@ def save_discovered_provider(result: DiscoveryResult, model: str) -> str:
     The caller makes the model the default. An entry for the same address is
     updated and keeps its address and key, in the owner-only config.local.toml.
     An entry of the same name for another address is left alone: its key must not
-    go to this server.
+    go to this server. ``::1`` is another address than ``127.0.0.1``: two servers
+    can listen on the same port there.
     """
     from ..config import get_config, save_provider_config
     from ..config.models import ProviderConfig
 
     providers = {p.name: p for p in get_config().user.providers}
     existing = providers.get(result.configured_as or "")
+    if existing and _address_key(existing.base_url) != _address_key(
+        result.candidate.base_url
+    ):
+        existing = None
     name = existing.name if existing else result.candidate.name
     while not existing and name in providers:
         name = f"{name}-local"
@@ -463,6 +468,21 @@ def _endpoint_key(url: str) -> tuple[str, str, int, str] | None:
     canonical = "loopback" if _is_loopback_alias(host) else host
     path = parsed.path.rstrip("/") or "/"
     return scheme, canonical, port, path
+
+
+def _address_key(url: str) -> tuple[str, str, int, str] | None:
+    """Like ``_endpoint_key``, but ``::1`` is not ``127.0.0.1``.
+
+    Endpoint matching treats the loopback names as one server so a saved provider
+    is recognised. Writing a model found on one address to a provider that
+    points at the other would pair the model with the wrong server.
+    """
+    key = _endpoint_key(url)
+    if key is None:
+        return None
+    if (urlparse(url).hostname or "").lower() == "::1":
+        return key[0], "::1", key[2], key[3]
+    return key
 
 
 def _is_loopback_host(host: str) -> bool:

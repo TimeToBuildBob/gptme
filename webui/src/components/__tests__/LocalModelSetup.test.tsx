@@ -81,3 +81,20 @@ it('ignores a save that ends after the server was switched', async () => {
   expect(await screen.findByRole('button', { name: 'Use this model' })).toBeEnabled();
   expect(onReady).not.toHaveBeenCalled();
 });
+
+it('does not keep the new server disabled while the old one stalls', async () => {
+  mockFetch.mockResolvedValueOnce(reply({ servers: [ollama] }));
+  const { onReady, rerender } = show();
+  await screen.findByLabelText('Model');
+  mockFetch.mockReturnValueOnce(new Promise(() => {})); // a save that never ends
+  fireEvent.click(screen.getByRole('button', { name: 'Use this model' }));
+  expect(screen.getByRole('button', { name: 'Saving...' })).toBeDisabled();
+  expect(mockFetch.mock.calls[1][1].signal).toBeInstanceOf(AbortSignal);
+
+  mockFetch.mockResolvedValueOnce(reply({ servers: [ollama] }));
+  rerender(<LocalModelSetup baseUrl="http://127.0.0.1:5701" authHeader={null} onReady={onReady} />);
+
+  expect(await screen.findByRole('button', { name: 'Use this model' })).toBeEnabled();
+  expect(screen.getByLabelText('Model')).toBeEnabled();
+  expect(mockFetch.mock.calls[1][1].signal.aborted).toBe(true);
+});

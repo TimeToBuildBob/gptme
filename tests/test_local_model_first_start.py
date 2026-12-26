@@ -266,6 +266,13 @@ def test_first_start_does_not_ask_which_conversation_to_load(tmp_path, monkeypat
             None,
         ),
         (
+            # Another server on the same port, on the other loopback address.
+            "http://[::1]:11434/v1",
+            "ollama-local-local",
+            "http://127.0.0.1:11434/v1",
+            None,
+        ),
+        (
             "http://localhost:11434/v1",
             "ollama",
             "http://localhost:11434/v1",

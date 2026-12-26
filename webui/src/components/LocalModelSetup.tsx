@@ -29,6 +29,9 @@ export function LocalModelSetup({ baseUrl, authHeader, onReady }: Props) {
     const controller = new AbortController();
     connection.current = controller;
     setServers([]);
+    // A save for the old server may still be in flight: it must not hold this form.
+    setSaving(false);
+    setError(null);
     void (async () => {
       try {
         const resp = await fetch(url, {
@@ -63,6 +66,7 @@ export function LocalModelSetup({ baseUrl, authHeader, onReady }: Props) {
     setError(null);
     try {
       const resp = await fetch(url, {
+        signal,
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -83,7 +87,8 @@ export function LocalModelSetup({ baseUrl, authHeader, onReady }: Props) {
     } catch (err) {
       if (!signal.aborted) setError(formatUnknownError(err, 'Failed to save the model'));
     } finally {
-      setSaving(false);
+      // After a switch the effect has reset it, and a new save may be running.
+      if (!signal.aborted) setSaving(false);
     }
   };
 
