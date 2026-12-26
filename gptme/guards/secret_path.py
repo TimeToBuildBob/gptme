@@ -156,12 +156,14 @@ _STATISTICS_FILE = re.compile(
 )
 # A control group's files are named ``<controller>.<name>`` and new controllers
 # keep arriving (``dmem.max``), so a name is let through only if it is a group:
-# no dot (``docker``, ``cpu,cpuacct``) or a systemd unit (``user@1000.service``,
-# ``session-1.scope``, ``system.slice``). Read-only files are the exception.
+# no dot (``docker``, ``cpu,cpuacct``; not v1's ``tasks`` or ``release_agent``)
+# or a systemd unit (``user@1000.service``, ``session-1.scope``, ``system.slice``).
+# Read-only files are the exception.
 # ``cgroup.kill``, ``cgroup.procs`` and ``memory.max`` kill, move or limit
 # processes when written, and the guard cannot tell a write from a read.
 _CGROUP_NAME = re.compile(
-    r"[^.]*|.*\.(?:slice|scope|service|socket|mount|swap|target|path|timer|automount|device)",
+    r"(?!tasks\Z|notify_on_release\Z|release_agent\Z)[^.]*"
+    r"|.*\.(?:slice|scope|service|socket|mount|swap|target|path|timer|automount|device)",
     re.ASCII,
 )
 _CGROUP_READ_ONLY_FILE = re.compile(

@@ -70,6 +70,9 @@ def test_other_files_stay_secret(command: str, tmp_path: Path) -> None:
         "cp /tmp/x /proc/self/oom_score_adj",
         "echo -1000 > /proc/self/oom_score_adj",
         "echo max 2> /sys/fs/cgroup/pids.max",
+        "echo 1 | tee /sys/fs/cgroup/memory/tasks",  # cgroup v1
+        "echo /x > /sys/fs/cgroup/memory/release_agent",
+        "echo 1 > /sys/fs/cgroup/cpu/notify_on_release",
         "cat /sys/fs/cgroup/workload/dmem.max",  # a controller nobody listed
         "ln -s /sys/fs/cgroup/cgroup.kill x; echo 1 > x",
         "ln -s /proc/self/oom_score_adj y; echo -1000 > y",
