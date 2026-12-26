@@ -526,6 +526,7 @@ class TestCustomProviderResolution:
         """Custom provider/model resolves to unknown provider with full model path."""
         mock_provider = MagicMock()
         mock_provider.default_model = "my-model"
+        mock_provider.context = None
         # First call is for provider-only check (returns None for "my-custom/my-model")
         # Second call is for prefix check (returns the provider for "my-custom")
         mock_config.side_effect = [None, mock_provider]

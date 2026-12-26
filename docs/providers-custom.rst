@@ -15,7 +15,15 @@ Ollama (local)
 `Ollama <https://ollama.com/>`_ runs LLMs on your machine. gptme connects through
 Ollama's OpenAI-compatible API.
 
-**Quick start:**
+**Quick start:** with Ollama running, start ``gptme`` and press Enter to use its model.
+Setup asks Ollama how large the model's window is. If it is too small, it adds a copy of
+the model's settings with a window of 16,384 tokens, e.g. ``qwen3.5:4b-gptme``. The copy
+takes no extra disk space; ``ollama rm qwen3.5:4b-gptme`` removes it. A model with a small
+window or without a graphics card gets the short instructions, because it would read the
+full ones for minutes. For the full ones, use ``--system full`` and ``--tools``, or
+delete ``instructions`` from the provider's entry.
+
+**By hand:**
 
 .. code-block:: sh
 
@@ -309,6 +317,11 @@ Field              Required Description
 ``tool_format``     No       How ``default_model`` calls tools: ``tool`` (native),
                              ``markdown`` or ``xml``. The first-start setup sets
                              ``tool`` for Ollama models that support it
+``context``         No       Context window of ``default_model`` in tokens
+``instructions``    No       ``short`` starts new conversations with ``default_model``
+                             with the short instructions and the tools ``shell``,
+                             ``save``, ``patch`` and ``read``. ``--system``, ``--tools``
+                             and the project's settings win over it
 ================== ======== ====================================================
 
 **API key resolution order:**

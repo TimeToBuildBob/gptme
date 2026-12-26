@@ -725,7 +725,9 @@ prefixes, and setup details: [Providers][docs-providers].
 
 ### Can I run it fully locally?
 
-Yes, against any OpenAI-compatible server (Ollama, LM Studio, vLLM, llama.cpp):
+Yes. With [Ollama](https://ollama.com) running, `ollama pull qwen3.5:4b`, start `gptme` and
+press Enter: it offers the model and sets up what it needs. Any other OpenAI-compatible
+server (LM Studio, vLLM, llama.cpp) works too. By hand:
 
 ```sh
 ollama pull llama3.1:8b && OLLAMA_CONTEXT_LENGTH=32768 ollama serve

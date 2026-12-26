@@ -144,7 +144,11 @@ per-model options.
 Local Models (No API Key Required)
 -----------------------------------
 
-To run gptme without an API key, use a local model via `Ollama <https://ollama.com>`_:
+To run gptme without an API key, use a local model via `Ollama <https://ollama.com>`_.
+Pull a model that can call tools, for example ``ollama pull qwen3.5:4b``, then start
+``gptme`` and press Enter: it offers the model and sets up what it needs.
+
+Or do it by hand:
 
 .. code-block:: bash
 
