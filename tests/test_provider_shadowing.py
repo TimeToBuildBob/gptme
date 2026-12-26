@@ -55,3 +55,16 @@ def test_provider_warning_does_not_import_llm() -> None:
     )
     assert result.returncode == 0, result.stderr
     assert "built-in" in result.stderr
+
+
+def test_a_field_from_a_newer_gptme_does_not_drop_the_provider(caplog):
+    """Two installs can share config.toml; the older one doesn't know every field."""
+    entry = {"name": "home", "base_url": "http://localhost/v1", "from_the_future": "x"}
+
+    parsed = _parse_providers([entry], strict=False)
+
+    assert [(p.name, p.base_url) for p in parsed] == [("home", "http://localhost/v1")]
+    assert "from_the_future" in caplog.text
+    # config.runtime.toml is read strictly: a typo there stays an error.
+    with pytest.raises(ValueError, match="from_the_future"):
+        _parse_providers([entry], strict=True)

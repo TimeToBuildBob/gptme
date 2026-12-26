@@ -642,6 +642,14 @@ def _parse_providers(providers_config: Any, *, strict: bool) -> list[ProviderCon
                 raise ValueError(msg)
             logger.warning(f"{msg} (skipped)")
             continue
+        known = {f.name for f in fields(ProviderConfig)}
+        if not strict and (unknown := sorted(provider.keys() - known)):
+            # A newer gptme that shares this config may have written them.
+            logger.warning(
+                f"Ignoring unknown fields of provider {provider.get('name')!r}: "
+                + ", ".join(unknown)
+            )
+            provider = {k: v for k, v in provider.items() if k in known}
         try:
             parsed = ProviderConfig(**provider)
             if parsed.name in PROVIDERS:
