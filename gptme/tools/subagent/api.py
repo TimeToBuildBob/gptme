@@ -2527,9 +2527,11 @@ def subagent_continue(
                         raise RuntimeError(
                             f"Subagent '{agent_id}' disappeared during continuation."
                         )
-                    _publish_process(current, process, launch_ready)
-                    launch_ready.set()  # idempotent; covers current is not this_run
-                    _exec._monitor_subprocess(current)
+                    # The handshake, the cancel event and the Stop that may be
+                    # waiting all belong to this run, not to whichever entry the
+                    # lookup above found first.
+                    _publish_process(this_run, process, launch_ready)
+                    _exec._monitor_subprocess(this_run)
                     completion_notified = True
                 elif sa.execution_mode == "acp":
                     import asyncio

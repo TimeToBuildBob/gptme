@@ -442,7 +442,11 @@ def test_stop_and_a_pipeline_cancel_reap_a_process_once(
             release.set()
 
 
-def test_continuation_stopped_while_launching_ends_its_process(tmp_path, monkeypatch):
+@pytest.mark.parametrize("shadowed", [False, True])
+def test_continuation_stopped_while_launching_ends_its_process(
+    tmp_path, monkeypatch, shadowed
+):
+    """``shadowed``: another run with the same ID sorts first while it launches."""
     from gptme.tools.subagent import execution
 
     launching, launch = threading.Event(), threading.Event()
@@ -450,6 +454,12 @@ def test_continuation_stopped_while_launching_ends_its_process(tmp_path, monkeyp
 
     def slow_launch(**kwargs):
         launching.set()
+        if shadowed:
+            decoy = Subagent(
+                "continued", "p", finished, tmp_path, None, execution_mode="subprocess"
+            )
+            with _subagents_lock:
+                _subagents.insert(0, decoy)
         assert launch.wait(10)
         return "process"
 
