@@ -1396,10 +1396,12 @@ def format_other_agent_files_notice(
     """
     used: list[str] = []
     skipped: list[str] = []
+    checkout = _trusted_checkout(workspace)
     for filename in AGENT_FILES:
         if (workspace / filename).is_file():
-            # The loader's own check: a link may point elsewhere in its checkout.
-            loadable = _is_loadable_agent_file(workspace / filename)
+            # The loader's own check: a link may point elsewhere in its checkout,
+            # and the checkout's owner vouches for the files in it.
+            loadable = _is_loadable_agent_file(workspace / filename, checkout)
             (used if loadable else skipped).append(filename)
     via_lessons = used if lessons_loaded else skipped
 
