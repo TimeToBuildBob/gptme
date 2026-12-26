@@ -917,6 +917,7 @@ export default function ExtensionChat() {
   useEffect(() => {
     if (!state.online && !serverLostRef.current) return;
     let misses = 0;
+    let missesRun = connectRunRef.current;
     let asking = false;
     const timer = setInterval(async () => {
       // A turn has its own recovery until that gives up, and `connect` its own retries.
@@ -928,16 +929,16 @@ export default function ExtensionChat() {
       }
       asking = true;
       const run = connectRunRef.current;
+      // A send or a new connect since the last miss: start counting again.
+      if (run !== missesRun) misses = 0;
+      missesRun = run;
       const ok = await sendToBg({ type: 'PING' }).then(
         (resp) => Boolean(resp.ok),
         () => false
       );
       asking = false;
-      // A send or a new connect has started since: this answer is about the past.
-      if (run !== connectRunRef.current) {
-        misses = 0;
-        return;
-      }
+      // The same while it was asking: this answer is about the past.
+      if (run !== connectRunRef.current) return;
       misses = ok ? 0 : misses + 1;
       if (ok && serverLostRef.current) {
         serverLostRef.current = false;

@@ -1019,13 +1019,13 @@ describe('first use', () => {
     expect(screen.getByText('hello')).toBeInTheDocument();
   });
 
-  it('does not add up missed answers from before and after a turn', async () => {
+  it.each([0, 3000])('does not add up missed answers around a turn of %d ms', async (length) => {
     render(<ExtensionChat />);
     expect(await screen.findByText('● Connected')).toBeInTheDocument();
     answers.PING = { ok: false };
     await act(async () => jest.advanceTimersByTimeAsync(3000));
     await send('hello');
-    await act(async () => jest.advanceTimersByTimeAsync(3000));
+    await act(async () => jest.advanceTimersByTimeAsync(length));
     await worker({ type: 'REPLY', content: 'hi' });
     await worker({ type: 'STEP_COMPLETE' });
 
