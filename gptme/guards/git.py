@@ -101,7 +101,7 @@ def shares_stash_stack(cwd: Path) -> bool:
             # common dir, same as every other worktree.
             return True
         if dot_git.is_file():  # a linked worktree, or a separate git dir
-            pointer = dot_git.read_text(errors="replace")
+            pointer = dot_git.read_text(encoding="utf-8", errors="replace")
             if "/worktrees/" in pointer:
                 return True
             dot_git = dot_git.parent / pointer.removeprefix("gitdir:").strip()
@@ -569,7 +569,10 @@ def _autostash_keys(sub: str, args: list[str]) -> tuple[str, ...]:
         elif a == "--no-rebase":
             keys = ("merge",)
         elif a.startswith("--rebase="):
-            keys = ("merge",) if a.split("=", 1)[1] in ("false", "no") else ("rebase",)
+            value = a.split("=", 1)[1].lower()
+            # Everything git reads as false: an empty value and any zero too.
+            merges = value in ("false", "no", "off") or not value.strip("0")
+            keys = ("merge",) if merges else ("rebase",)
     return keys
 
 
@@ -1050,10 +1053,13 @@ def broad_staging_exempt(
         if not targets:
             return False
         for target in targets:
-            if _in_fresh_repo(target, inited.get(chain, set())):
-                continue
-            if cloned and not target.exists():
+            fresh = inited.get(chain, set())
+            # The clone may land in any directory that isn't a repository yet,
+            # and it brings commits: only a repository's own root is certain.
+            if cloned and target not in fresh and not (target / ".git").exists():
                 return False
+            if _in_fresh_repo(target, fresh):
+                continue
             if not allows_broad_staging(target):
                 return False
     return matched_count >= count

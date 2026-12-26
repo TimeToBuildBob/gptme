@@ -1363,6 +1363,28 @@ def test_nested_git_clone_inside_exempt_parent_is_not_exempt(
 @pytest.mark.parametrize(
     "command",
     [
+        "git init new && git clone /src new/sub && cd new/sub && git add .",
+        "git clone /src empty && cd empty && git add .",
+    ],
+)
+def test_a_clone_does_not_inherit_an_exemption(tmp_path, isolated_git_config, command):
+    """The clone has commits, whatever its directory looks like before it runs."""
+    (tmp_path / "empty").mkdir()
+    assert check(command, cwd=tmp_path).action == "deny"
+
+
+def test_a_clone_leaves_other_exempt_repositories_alone(tmp_path, isolated_git_config):
+    _repo(tmp_path / "open", commit=False)
+    for command in (
+        "git clone /src other && cd open && git add .",
+        "git clone /src other && git init new && cd new && git add .",
+    ):
+        assert check(command, cwd=tmp_path).action == "allow"
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
         "cd {closed} && git add -A",
         "git add -A; cd {closed} && git add -A",
         "cd {closed}; git commit -am x",
@@ -1406,3 +1428,14 @@ def test_pull_rebase_ignores_merge_autostash(tmp_path, isolated_git_config, comm
     _git("config", "merge.autoStash", "true", cwd=repo)
     assert check(command, cwd=repo).action == "allow"
     assert check("git pull --no-rebase", cwd=repo).action == "deny"
+
+
+@pytest.mark.parametrize("value", ["false", "no", "off", "0", "00", "False", "OFF", ""])
+def test_pull_with_a_false_rebase_value_is_a_merge(
+    tmp_path, isolated_git_config, value
+):
+    """Git merges for each of these, so ``merge.autoStash`` applies."""
+    repo = _repo(tmp_path / "repo")
+    _git("config", "safety.sharedCheckout", "true", cwd=repo)
+    _git("config", "merge.autoStash", "true", cwd=repo)
+    assert check(f"git pull --rebase={value}", cwd=repo).action == "deny"
