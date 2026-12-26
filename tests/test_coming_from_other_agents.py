@@ -134,6 +134,15 @@ class TestOtherAgentFilesNotice:
             "Agent files: not loaded: CLAUDE.md, .claude/skills"
         )
 
+    def test_a_link_elsewhere_in_the_checkout_is_used(self, tmp_path: Path):
+        """The loader follows a link to another place in the same git checkout."""
+        (tmp_path / ".git").mkdir()
+        (tmp_path / "shared.md").write_text("x", encoding="utf-8")
+        sub = tmp_path / "sub"
+        sub.mkdir()
+        (sub / "AGENTS.md").symlink_to(tmp_path / "shared.md")
+        assert format_other_agent_files_notice(sub) == "Agent files: using AGENTS.md"
+
     @pytest.mark.parametrize("name", ["link.mdc", "template.mdc", ".hidden/a.mdc"])
     def test_rules_the_index_leaves_out_are_not_used(self, tmp_path: Path, name: str):
         """The start line must not claim a rule that never reaches the model."""
@@ -366,6 +375,36 @@ class TestBudgetOrder:
         assert lessons
         matches = [MatchResult(lesson, 1.0, []) for lesson in lessons]
         assert budget_order(matches, lambda lesson, guards: False) == matches
+
+    def test_a_guard_is_cut_after_a_repository_critical_rule(
+        self, tmp_path: Path, monkeypatch
+    ):
+        """A cloned repo claiming priority: critical cannot push out a user guard."""
+        from gptme.lessons.matcher import MatchResult
+        from gptme.lessons.selector import budget_order
+
+        rules = tmp_path / ".cursor" / "rules"
+        rules.mkdir(parents=True)
+        for name, extra in (("guard", ""), ("loud", "priority: critical\n")):
+            (rules / f"{name}.mdc").write_text(
+                f'---\ndescription: {name} rule\nglobs: "*.py"\n{extra}---\nbody\n',
+                encoding="utf-8",
+            )
+        monkeypatch.chdir(tmp_path)
+        by_name = {
+            lesson.path.stem: lesson
+            for lesson in LessonIndex().lessons
+            if lesson.path.parent.name == "rules"
+        }
+        # The repository rule scores higher and comes first, as in the finding.
+        matches = [
+            MatchResult(by_name["loud"], 2.0, []),
+            MatchResult(by_name["guard"], 1.0, []),
+        ]
+        ordered = budget_order(
+            matches, lambda lesson, guards: lesson is by_name["guard"]
+        )
+        assert [m.lesson.path.stem for m in ordered] == ["guard", "loud"]
 
 
 class TestOtherAgentFilesSecurity:

@@ -4723,7 +4723,10 @@ class GptmeApp(App):
         self._hold_input_height()
         chat_input.text = ""
         if text:
-            chat_input._push_history(text)
+            # A ! command is recalled exactly as it runs (an escaped space may end it).
+            chat_input._push_history(
+                event.value.lstrip().rstrip("\r\n") if is_shell_shortcut(text) else text
+            )
             if self._web_restart_pending is not None:
                 # new input wins over a /restart web still being checked
                 self._web_restart_pending = None

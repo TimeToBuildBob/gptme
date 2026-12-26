@@ -1394,17 +1394,13 @@ def format_other_agent_files_notice(
     Cursor rules and skills reach the model through the lessons tool, so without
     it (``lessons_loaded=False``) they count as skipped.
     """
-    root = os.path.realpath(workspace)
-
-    def inside(name: str) -> bool:
-        """Links out of the workspace are not followed, so they are not used."""
-        return Path(os.path.realpath(workspace / name)).is_relative_to(root)
-
     used: list[str] = []
     skipped: list[str] = []
     for filename in AGENT_FILES:
         if (workspace / filename).is_file():
-            (used if inside(filename) else skipped).append(filename)
+            # The loader's own check: a link may point elsewhere in its checkout.
+            loadable = _is_loadable_agent_file(workspace / filename)
+            (used if loadable else skipped).append(filename)
     via_lessons = used if lessons_loaded else skipped
 
     # Ask the index: it leaves out templates, hidden directories, links out of

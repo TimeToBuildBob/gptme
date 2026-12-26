@@ -277,6 +277,8 @@ async def test_bang_keeps_the_end_of_the_command(tmp_path, monkeypatch):
         app.query_one("#input", ChatInput).text = "  !touch hello\\ \n"
         await pilot.press("enter")
         await pilot.pause()
+        # Up recalls it as it ran, so resubmitting targets the same file.
+        assert app.query_one("#input", ChatInput)._history[-1] == "!touch hello\\ "
     assert ran == ["!touch hello\\ "]
 
 
