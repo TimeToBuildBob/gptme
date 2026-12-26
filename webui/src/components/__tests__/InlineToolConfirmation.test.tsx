@@ -784,4 +784,40 @@ describe('InlineToolConfirmation — focus after an answer', () => {
     await user.keyboard('{ArrowDown}{Enter}');
     await waitFor(() => expect(composer()).toHaveFocus());
   });
+
+  it('still sends the answer in an engine that has no :focus-visible', async () => {
+    const real = Element.prototype.querySelector;
+    const spy = jest.spyOn(Element.prototype, 'querySelector').mockImplementation(function (
+      this: Element,
+      selector: string
+    ) {
+      if (selector.includes(':focus-visible')) throw new SyntaxError(`'${selector}' is not valid`);
+      return real.call(this, selector);
+    });
+    try {
+      const pendingTool$ = observable<PendingTool | null>(makePendingTool());
+      const onConfirm = jest.fn().mockResolvedValue(undefined);
+      render(
+        <main data-conversation-pane>
+          <InlineToolConfirmation
+            pendingTool$={pendingTool$}
+            onConfirm={onConfirm}
+            onEdit={jest.fn()}
+            onSkip={jest.fn().mockResolvedValue(undefined)}
+            onAuto={jest.fn().mockResolvedValue(undefined)}
+          />
+          <textarea data-chat-composer aria-label="Chat message" />
+        </main>
+      );
+      const user = userEvent.setup();
+      while (document.activeElement !== screen.getByRole('button', { name: 'Execute' })) {
+        await user.tab();
+      }
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1));
+      expect(composer()).toHaveFocus();
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });

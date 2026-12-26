@@ -96,7 +96,15 @@ export function InlineToolConfirmation({
       ?.focus();
   }, []);
   const lockCard = React.useCallback(() => {
-    if (cardRef.current?.querySelector('button:focus-visible')) focusComposer();
+    // :focus-visible is a SyntaxError in an engine that lacks it (Safari before 15.4):
+    // that must not stop the request, so fall back to any focused button.
+    let focused: Element | null | undefined;
+    try {
+      focused = cardRef.current?.querySelector('button:focus-visible');
+    } catch {
+      focused = cardRef.current?.querySelector('button:focus');
+    }
+    if (focused) focusComposer();
     setConfirmLoading(true);
   }, [focusComposer]);
 

@@ -88,8 +88,9 @@ export const ChatAnnouncer: FC<{
   // the same as the first (another approval of the same command) gets an inaudible
   // character that makes it differ.
   const announce = (next: string) => {
-    if (isActivePane && !isActivePane()) return;
+    if (isActivePane && !isActivePane()) return false;
     setText((previous) => (previous === next ? `${next}\u200b` : next));
+    return true;
   };
 
   // A reconnect delivers the same pending tool again as a new object: go by the ids.
@@ -98,14 +99,27 @@ export const ChatAnnouncer: FC<{
   // The request already spoken: `running` can change while it still waits, and a
   // reconnect can drop it for a moment and bring it back.
   const spokenFor = useRef<string | null>(null);
+  // A request that arrived while another pane was active is spoken when this one is.
+  const [activation, setActivation] = useState(0);
+  const unspoken = useRef(false);
+  useEffect(() => {
+    if (!isActivePane) return;
+    const retry = () => unspoken.current && setActivation((n) => n + 1);
+    // After the pane's own focus and pointer handlers have made it the active one.
+    document.addEventListener('focusin', retry);
+    document.addEventListener('pointerdown', retry);
+    return () => {
+      document.removeEventListener('focusin', retry);
+      document.removeEventListener('pointerdown', retry);
+    };
+  }, [isActivePane]);
   useEffect(() => {
     const request = pendingTool ? `tool ${toolId}` : question ? `question ${questionId}` : null;
     const isNew = request !== spokenFor.current;
-    if (request) spokenFor.current = request;
     if (pendingTool) {
-      if (isNew) announce(announceTool(pendingTool));
+      if (isNew && announce(announceTool(pendingTool))) spokenFor.current = request;
     } else if (question) {
-      if (isNew) announce(`Question: ${question.prompt}`);
+      if (isNew && announce(`Question: ${question.prompt}`)) spokenFor.current = request;
     } else if (running) {
       // Emptied, so that the same answer twice in a row is announced twice.
       setText('');
@@ -116,8 +130,9 @@ export const ChatAnnouncer: FC<{
       }
     }
     wasRunning.current = running;
+    unspoken.current = request !== null && request !== spokenFor.current;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [toolId, questionId, running]);
+  }, [toolId, questionId, running, activation]);
 
   return (
     <div role="status" className="sr-only" data-testid="chat-announcer">

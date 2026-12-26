@@ -172,6 +172,25 @@ it('stays silent in a pane that Enter does not confirm in', () => {
   expect(inactive).toBeEmptyDOMElement();
 });
 
+it('speaks a request that arrived in another pane once focus moves into this one', () => {
+  let active = false;
+  render(<ChatAnnouncer conversation$={conversations$.get(id)} isActivePane={() => active} />);
+  act(() => setPendingTool(id, 'tool-1', { tool: 'shell', args: [], content: 'ls' }));
+  const [, late] = screen.getAllByTestId('chat-announcer');
+  expect(late).toBeEmptyDOMElement();
+  active = true;
+  act(() => {
+    document.dispatchEvent(new Event('focusin', { bubbles: true }));
+  });
+  expect(late).toHaveTextContent('Run shell? ls');
+  const first = late.textContent;
+  // Said once: a later focus change does not repeat it.
+  act(() => {
+    document.dispatchEvent(new Event('focusin', { bubbles: true }));
+  });
+  expect(late.textContent).toBe(first);
+});
+
 it('announces a second approval that reads the same as the first', () => {
   const tooluse = { tool: 'shell', args: [], content: 'ls' } as ToolUse;
   act(() => setPendingTool(id, 'tool-1', tooluse));
