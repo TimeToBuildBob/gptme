@@ -1,5 +1,5 @@
 import type { FC } from 'react';
-import { useRef, useEffect, useCallback, useMemo, useState } from 'react';
+import { useRef, useEffect, useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import { measureElement, useVirtualizer } from '@tanstack/react-virtual';
 import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
@@ -76,6 +76,16 @@ interface Props {
 // instead of handing shortcuts and tool approvals to the remaining split pane.
 let activePaneOwner: symbol | null = null;
 const mountedPanes = new Map<symbol, () => void>();
+// Whoever must react to a change of the active pane (the screen-reader announcer).
+const activePaneListeners = new Set<() => void>();
+const subscribeActivePane = (listener: () => void) => {
+  activePaneListeners.add(listener);
+  return () => void activePaneListeners.delete(listener);
+};
+const setActivePaneOwner = (owner: symbol | null) => {
+  activePaneOwner = owner;
+  activePaneListeners.forEach((listener) => listener());
+};
 // Shared empty fold-choice map for a log that has no stored choices yet.
 const NO_FOLD_CHOICES: ReadonlyMap<string, boolean> = new Map();
 
@@ -148,7 +158,7 @@ export const ConversationContent: FC<Props> = ({ conversationId, serverId, isRea
     const pane = paneRef.current;
     if (!pane) return;
 
-    activePaneOwner = paneOwnerRef.current;
+    setActivePaneOwner(paneOwnerRef.current);
     document
       .querySelectorAll<HTMLElement>('[data-conversation-pane-active="true"]')
       .forEach((activePane) => {
@@ -166,6 +176,8 @@ export const ConversationContent: FC<Props> = ({ conversationId, serverId, isRea
     return document.querySelectorAll('[data-conversation-pane]').length <= 1;
   }, []);
 
+  const paneActive = useSyncExternalStore(subscribeActivePane, isActivePane);
+
   // Transfer ownership on unmount, not when <main> temporarily detaches for an error.
   useEffect(() => {
     const owner = paneOwnerRef.current;
@@ -175,7 +187,7 @@ export const ConversationContent: FC<Props> = ({ conversationId, serverId, isRea
       mountedPanes.delete(owner);
       if (activePaneOwner === owner) {
         const nextPane = mountedPanes.entries().next().value;
-        activePaneOwner = nextPane?.[0] ?? null;
+        setActivePaneOwner(nextPane?.[0] ?? null);
         nextPane?.[1]();
       }
     };
@@ -1883,7 +1895,7 @@ export const ConversationContent: FC<Props> = ({ conversationId, serverId, isRea
           />
         </div>
       </div>
-      <ChatAnnouncer conversation$={conversation$} isActivePane={isActivePane} />
+      <ChatAnnouncer conversation$={conversation$} active={paneActive} />
     </main>
   );
 };

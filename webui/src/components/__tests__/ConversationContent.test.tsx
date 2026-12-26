@@ -384,6 +384,14 @@ describe('pane activation after load recovery', () => {
     }
   );
 
+  it('announces an approval to an inactive pane once it is focused', () => {
+    render(<ConversationContent conversationId="demo/left" />);
+    render(<ConversationContent conversationId="demo/right" />);
+    act(() => mockConversation$.pendingTool.set({ id: 't', tooluse: { tool: 'x' } } as never));
+    fireEvent.pointerDown(document.querySelectorAll('[data-conversation-pane]')[1]);
+    expect(screen.getAllByTestId('chat-announcer')[1]).toHaveTextContent('Run x?');
+  });
+
   it('keeps the active pane active while it shows a load error', () => {
     const leftState$ = makeConversationState();
     leftState$.set(makeConversationState().peek());

@@ -151,10 +151,37 @@ it('says an empty named argument when the call mirrors an empty content', () => 
 });
 
 it('stays silent in a pane that Enter does not confirm in', () => {
-  render(<ChatAnnouncer conversation$={conversations$.get(id)} isActivePane={() => false} />);
+  render(<ChatAnnouncer conversation$={conversations$.get(id)} active={false} />);
   act(() => setPendingTool(id, 'tool-1', { tool: 'shell', args: [], content: 'ls' }));
   const [active, inactive] = screen.getAllByTestId('chat-announcer');
   expect(active).toHaveTextContent('Run shell? ls');
+  expect(inactive).toBeEmptyDOMElement();
+});
+
+it('says a request that arrived in an inactive pane once the pane is active', () => {
+  const conversation$ = conversations$.get(id);
+  const { rerender } = render(<ChatAnnouncer conversation$={conversation$} active={false} />);
+  const [, inactive] = screen.getAllByTestId('chat-announcer');
+  act(() => setPendingTool(id, 'tool-1', { tool: 'shell', args: [], content: 'ls' }));
+  expect(inactive).toBeEmptyDOMElement();
+
+  rerender(<ChatAnnouncer conversation$={conversation$} active />);
+  expect(inactive).toHaveTextContent('Run shell? ls');
+  const spoken = inactive.textContent;
+
+  // Leaving the pane and coming back does not say it again.
+  rerender(<ChatAnnouncer conversation$={conversation$} active={false} />);
+  rerender(<ChatAnnouncer conversation$={conversation$} active />);
+  expect(inactive.textContent).toBe(spoken);
+});
+
+it('stays silent for a request that was answered while its pane was inactive', () => {
+  const conversation$ = conversations$.get(id);
+  const { rerender } = render(<ChatAnnouncer conversation$={conversation$} active={false} />);
+  const [, inactive] = screen.getAllByTestId('chat-announcer');
+  act(() => setPendingTool(id, 'tool-1', { tool: 'shell', args: [], content: 'ls' }));
+  act(() => setPendingTool(id, null, null));
+  rerender(<ChatAnnouncer conversation$={conversation$} active />);
   expect(inactive).toBeEmptyDOMElement();
 });
 

@@ -64,9 +64,10 @@ function announceTool({ tooluse }: NonNullable<ConversationState['pendingTool']>
  */
 export const ChatAnnouncer: FC<{
   conversation$: Observable<ConversationState> | undefined;
-  // Enter confirms a tool only in the active pane, so another pane stays silent.
-  isActivePane?: () => boolean;
-}> = ({ conversation$, isActivePane }) => {
+  // Enter confirms a tool only in the active pane, so another pane stays silent until it
+  // becomes the active one. A value, not a function: the effect must run again on the change.
+  active?: boolean;
+}> = ({ conversation$, active = true }) => {
   const running = use$(() => {
     const conversation = conversation$?.get();
     return !!conversation && isTurnRunning(conversation);
@@ -79,7 +80,6 @@ export const ChatAnnouncer: FC<{
   // the same as the first (another approval of the same command) gets an inaudible
   // character that makes it differ.
   const announce = (next: string) => {
-    if (isActivePane && !isActivePane()) return;
     setText((previous) => (previous === next ? `${next}\u200b` : next));
   };
 
@@ -91,8 +91,10 @@ export const ChatAnnouncer: FC<{
   const spokenFor = useRef<string | null>(null);
   useEffect(() => {
     const request = pendingTool ? `tool ${toolId}` : question ? `question ${questionId}` : null;
-    const isNew = request !== spokenFor.current;
-    if (request) spokenFor.current = request;
+    // An inactive pane does not speak, and does not count the request as spoken: it is
+    // said when the pane is activated and the request still waits.
+    const isNew = active && request !== spokenFor.current;
+    if (request && isNew) spokenFor.current = request;
     if (pendingTool) {
       if (isNew) announce(announceTool(pendingTool));
     } else if (question) {
@@ -102,13 +104,13 @@ export const ChatAnnouncer: FC<{
       setText('');
     } else if (wasRunning.current) {
       const last = conversation$?.data.log.peek()?.at(-1);
-      if (last?.role === 'assistant') {
+      if (active && last?.role === 'assistant') {
         announce(announceAnswer(last.content));
       }
     }
     wasRunning.current = running;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [toolId, questionId, running]);
+  }, [toolId, questionId, running, active]);
 
   return (
     <div role="status" className="sr-only" data-testid="chat-announcer">
