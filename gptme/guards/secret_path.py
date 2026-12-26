@@ -144,26 +144,16 @@ _SECRET_ABS_PREFIXES: tuple[str, ...] = (
 #
 # Nothing here can control the system when written, because the guard cannot tell
 # a write (``tee``, ``cp``, ``sed -i``, ``ln -s`` then ``>``) from a read. So
-# ``oom_score_adj`` is out, and in a control group only files that are read-only
-# or directories are let through (see :data:`_CGROUP_NAME`).
+# ``oom_score_adj`` is out, and in a control group only files known to be
+# read-only are let through (:data:`_CGROUP_READ_ONLY_FILE`). A directory is not
+# let through either: after ``cd /sys/fs/cgroup`` a bare ``echo 1 > cgroup.kill``
+# names no path the guard could check.
 _STATISTICS_FILE = re.compile(
     r"/proc/(?:cpuinfo|diskstats|filesystems|loadavg|meminfo|swaps|uptime|version"
     r"|vmstat|pressure/(?:cpu|io|memory))"
     r"|/proc/(?:(?:\d+|self|\$\w+|\$\{\w+\})/)?"
     r"(?:cgroup|comm|exe|io|limits|oom_score|schedstat|stat|statm|status)"
-    r"|/sys/fs/cgroup(?:/(?!\.\.?(?:/|\Z))[\w.@:,\\-]+)*/?",
-    re.ASCII,
-)
-# A control group's files are named ``<controller>.<name>`` and new controllers
-# keep arriving (``dmem.max``), so a name is let through only if it is a group:
-# no dot (``docker``, ``cpu,cpuacct``; not v1's ``tasks`` or ``release_agent``)
-# or a systemd unit (``user@1000.service``, ``session-1.scope``, ``system.slice``).
-# Read-only files are the exception.
-# ``cgroup.kill``, ``cgroup.procs`` and ``memory.max`` kill, move or limit
-# processes when written, and the guard cannot tell a write from a read.
-_CGROUP_NAME = re.compile(
-    r"(?!tasks\Z|notify_on_release\Z|release_agent\Z)[^.]*"
-    r"|.*\.(?:slice|scope|service|socket|mount|swap|target|path|timer|automount|device)",
+    r"|/sys/fs/cgroup(?:/(?!\.\.?(?:/|\Z))[\w.@:,\\-]+)+",
     re.ASCII,
 )
 _CGROUP_READ_ONLY_FILE = re.compile(
@@ -179,13 +169,17 @@ _CGROUP_READ_ONLY_FILE = re.compile(
 
 
 def _is_statistics_file(expanded: str) -> bool:
-    """True for a path :data:`_STATISTICS_FILE` names that cannot be written to control."""
+    """True for a path :data:`_STATISTICS_FILE` names that cannot be written to control.
+
+    A file of a control group is named ``<controller>.<name>``: ``cgroup.kill``,
+    ``cgroup.procs`` and ``memory.max`` kill, move or limit processes when written.
+    """
     if not _STATISTICS_FILE.fullmatch(expanded):
         return False
     if not expanded.startswith("/sys/fs/cgroup"):
         return True
     name = expanded.rstrip("/").rpartition("/")[2]
-    return bool(_CGROUP_READ_ONLY_FILE.fullmatch(name) or _CGROUP_NAME.fullmatch(name))
+    return bool(_CGROUP_READ_ONLY_FILE.fullmatch(name))
 
 
 # File extension patterns that typically contain secrets.

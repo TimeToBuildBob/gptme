@@ -19,10 +19,9 @@ from gptme.guards import check
         "cat /proc/42/cgroup /proc/42/limits",
         "cat /sys/fs/cgroup/memory.current /sys/fs/cgroup/memory.stat /sys/fs/cgroup/io.stat",
         "cat /sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/cpu.stat",
-        "ls /sys/fs/cgroup/",
         "cat /sys/fs/cgroup/cpu,cpuacct/cpu.stat",  # cgroup v1
         "cat /sys/fs/cgroup/memory/memory.usage_in_bytes",  # cgroup v1
-        "ls /sys/fs/cgroup/system.slice/docker-1f.scope",
+        "cat /sys/fs/cgroup/system.slice/docker-1f.scope/memory.current",
     ],
 )
 def test_statistics_are_not_secret(command: str, tmp_path: Path) -> None:
@@ -73,6 +72,10 @@ def test_other_files_stay_secret(command: str, tmp_path: Path) -> None:
         "echo 1 | tee /sys/fs/cgroup/memory/tasks",  # cgroup v1
         "echo /x > /sys/fs/cgroup/memory/release_agent",
         "echo 1 > /sys/fs/cgroup/cpu/notify_on_release",
+        "cd /sys/fs/cgroup && echo 1 > cgroup.kill",
+        "cd /sys/fs/cgroup/memory && echo /x > release_agent",
+        "cd /sys/fs/cgroup/user.slice && echo $$ | tee -a cgroup.procs",
+        "ls /sys/fs/cgroup/",
         "cat /sys/fs/cgroup/workload/dmem.max",  # a controller nobody listed
         "ln -s /sys/fs/cgroup/cgroup.kill x; echo 1 > x",
         "ln -s /proc/self/oom_score_adj y; echo -1000 > y",
