@@ -32,7 +32,9 @@ export function openHit(
   const [pathname, search] = destination.split('?');
   const params = new URLSearchParams(search);
   if (hit.serverId) params.set('server', hit.serverId);
-  navigate(`${pathname}${params.size ? `?${params}` : ''}`, {
+  // Not `params.size`: it is undefined before Safari 17, Chrome 113 and Firefox 112.
+  const qs = params.toString();
+  navigate(`${pathname}${qs ? `?${qs}` : ''}`, {
     state: { openAt },
     replace: options.replace,
   });
