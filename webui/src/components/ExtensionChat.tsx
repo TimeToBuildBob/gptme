@@ -919,8 +919,11 @@ export default function ExtensionChat() {
     let asking = false;
     const timer = setInterval(async () => {
       // A turn has its own recovery, and `connect` its own retries.
-      if (asking || document.hidden) return;
-      if (state.online ? busyRef.current : !serverLostRef.current) return;
+      if (asking) return;
+      if (document.hidden || (state.online ? busyRef.current : !serverLostRef.current)) {
+        misses = 0;
+        return;
+      }
       asking = true;
       const run = connectRunRef.current;
       const ok = await sendToBg({ type: 'PING' }).then(
@@ -929,7 +932,10 @@ export default function ExtensionChat() {
       );
       asking = false;
       // A send or a new connect has started since: this answer is about the past.
-      if (run !== connectRunRef.current) return;
+      if (run !== connectRunRef.current) {
+        misses = 0;
+        return;
+      }
       misses = ok ? 0 : misses + 1;
       if (ok && serverLostRef.current) {
         serverLostRef.current = false;

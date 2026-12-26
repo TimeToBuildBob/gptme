@@ -1019,6 +1019,22 @@ describe('first use', () => {
     expect(screen.getByText('hello')).toBeInTheDocument();
   });
 
+  it('does not add up missed answers from before and after a turn', async () => {
+    render(<ExtensionChat />);
+    expect(await screen.findByText('● Connected')).toBeInTheDocument();
+    answers.PING = { ok: false };
+    await act(async () => jest.advanceTimersByTimeAsync(3000));
+    await send('hello');
+    await act(async () => jest.advanceTimersByTimeAsync(3000));
+    await worker({ type: 'REPLY', content: 'hi' });
+    await worker({ type: 'STEP_COMPLETE' });
+
+    await act(async () => jest.advanceTimersByTimeAsync(3000));
+    expect(screen.getByText('● Connected')).toBeInTheDocument();
+    await act(async () => jest.advanceTimersByTimeAsync(3000));
+    expect(screen.getByText(/Server offline/)).toBeInTheDocument();
+  });
+
   it('keeps trying when the server fails to start a conversation', async () => {
     answers.CREATE_CONV = { ok: false, error: 'Failed to fetch' };
     render(<ExtensionChat />);
