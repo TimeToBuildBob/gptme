@@ -142,25 +142,26 @@ _SECRET_ABS_PREFIXES: tuple[str, ...] = (
 # ``..`` stay refused. The process is often a shell variable (``/proc/$pid/io``),
 # which the reader-reach scan drops if it is unset.
 #
-# Nothing here can control the system when written, because the guard cannot tell
+# Nothing here can change anything when written, because the guard cannot tell
 # a write (``tee``, ``cp``, ``sed -i``, ``ln -s`` then ``>``) from a read. So
-# ``oom_score_adj`` is out, and in a control group only files known to be
-# read-only are let through (:data:`_CGROUP_READ_ONLY_FILE`). A directory is not
-# let through either: after ``cd /sys/fs/cgroup`` a bare ``echo 1 > cgroup.kill``
+# ``oom_score_adj`` and ``comm`` (the process name) are out, and so are the
+# counters a write resets (``memory.peak``, ``memory.max_usage_in_bytes``). In a
+# control group only files known to be read-only are let through
+# (:data:`_CGROUP_READ_ONLY_FILE`). A directory is not let through either: after ``cd /sys/fs/cgroup`` a bare ``echo 1 > cgroup.kill``
 # names no path the guard could check.
 _STATISTICS_FILE = re.compile(
     r"/proc/(?:cpuinfo|diskstats|filesystems|loadavg|meminfo|swaps|uptime|version"
     r"|vmstat|pressure/(?:cpu|io|memory))"
     r"|/proc/(?:(?:\d+|self|\$\w+|\$\{\w+\})/)?"
-    r"(?:cgroup|comm|exe|io|limits|oom_score|schedstat|stat|statm|status)"
+    r"(?:cgroup|exe|io|limits|oom_score|schedstat|stat|statm|status)"
     r"|/sys/fs/cgroup(?:/(?!\.\.?(?:/|\Z))[\w.@:,\\-]+)+",
     re.ASCII,
 )
 _CGROUP_READ_ONLY_FILE = re.compile(
     r"cgroup\.(?:controllers|events|stat)"
     r"|cpu\.stat|cpuacct\.(?:stat|usage_all)|io\.stat"
-    r"|memory\.(?:current|events|events\.local|peak|stat|numa_stat|swap\.current"
-    r"|swap\.events|swap\.peak|usage_in_bytes|max_usage_in_bytes)"
+    r"|memory\.(?:current|events|events\.local|stat|numa_stat|swap\.current"
+    r"|swap\.events|usage_in_bytes)"
     r"|pids\.(?:current|events|peak)"
     r"|blkio\.(?:throttle\.io_service_bytes|throttle\.io_serviced|io_service_bytes"
     r"|io_serviced)",

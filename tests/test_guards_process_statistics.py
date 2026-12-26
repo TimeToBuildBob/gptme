@@ -15,7 +15,7 @@ from gptme.guards import check
         "for P in $(pgrep python); do awk '/write_bytes/' /proc/$P/io; done",
         'cut -d" " -f22 "/proc/${pid}/stat"',
         "cat /proc/$P/io",
-        "readlink /proc/$P/exe; cat /proc/$P/comm",
+        "readlink /proc/$P/exe; cat /proc/$P/statm",
         "cat /proc/42/cgroup /proc/42/limits",
         "cat /sys/fs/cgroup/memory.current /sys/fs/cgroup/memory.stat /sys/fs/cgroup/io.stat",
         "cat /sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/cpu.stat",
@@ -79,6 +79,14 @@ def test_other_files_stay_secret(command: str, tmp_path: Path) -> None:
         "cat /sys/fs/cgroup/workload/dmem.max",  # a controller nobody listed
         "ln -s /sys/fs/cgroup/cgroup.kill x; echo 1 > x",
         "ln -s /proc/self/oom_score_adj y; echo -1000 > y",
+        # A write renames the process, or resets the recorded peak.
+        "echo x > /proc/self/comm",
+        "echo x | tee /proc/$P/comm",
+        "cat /proc/1234/comm",
+        "echo 0 > /sys/fs/cgroup/memory/memory.max_usage_in_bytes",
+        "echo 0 | tee /sys/fs/cgroup/memory/memory.max_usage_in_bytes",
+        "echo 0 > /sys/fs/cgroup/user.slice/memory.peak",
+        "echo 0 > /sys/fs/cgroup/user.slice/memory.swap.peak",
     ],
 )
 def test_files_that_control_the_system_stay_secret(
