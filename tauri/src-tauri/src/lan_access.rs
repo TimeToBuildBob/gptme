@@ -3,10 +3,12 @@
 //! # Security note
 //! Enabling LAN access rebinds the gptme-server sidecar to `0.0.0.0` with
 //! bearer-token auth (the token is shared only with the sidecar and the
-//! Tauri webview). The QR code embeds the base URL plus the session token
-//! in the webui's hash-based connection config, so only someone who can see
-//! the screen can scan it. Anyone who scans or reads the QR gains session
-//! access — only use on trusted networks (home WiFi, not a shared hotspot).
+//! Tauri webview). The QR code embeds the base URL plus a one-use pairing
+//! code (valid five minutes, five wrong tries void it) that the phone trades
+//! for a key of its own; the server token itself is never in the QR. Anyone
+//! who scans or reads the QR in time pairs a device — only use on trusted
+//! networks (home WiFi, not a shared hotspot) — and a paired device is
+//! ended from the server's device list.
 
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
@@ -17,10 +19,12 @@ pub struct LanAccessInner {
     pub enabled: bool,
     pub lan_ip: Option<String>,
     pub port: u16,
-    /// Full connect URL including the auth-token hash fragment (None when disabled).
+    /// Connect URL with a one-use pairing code in the hash fragment (None when disabled).
     pub url: Option<String>,
     /// Cached QR SVG so status polling can return it without regenerating.
     pub qr_svg: Option<String>,
+    /// When the pairing code in `url` stops working (unix seconds).
+    pub expires_at: Option<u64>,
 }
 
 /// Thread-safe wrapper registered with `app.manage()`.
@@ -34,6 +38,7 @@ impl LanAccess {
             port,
             url: None,
             qr_svg: None,
+            expires_at: None,
         }))
     }
 }
@@ -44,10 +49,12 @@ pub struct LanStatus {
     pub enabled: bool,
     pub lan_ip: Option<String>,
     pub port: u16,
-    /// Full connect URL: `http://<lan_ip>:<port>#baseUrl=...&userToken=...` (None when disabled).
+    /// Connect URL: `http://<lan_ip>:<port>#baseUrl=...&pair=CODE` (None when disabled).
     pub url: Option<String>,
-    /// SVG QR code for the URL (None when disabled).
+    /// SVG QR code for the URL (None when disabled or when no code could be made).
     pub qr_svg: Option<String>,
+    /// When the code in `url` stops working, in unix seconds (None without a code).
+    pub expires_at: Option<u64>,
 }
 
 impl LanAccessInner {
@@ -58,27 +65,47 @@ impl LanAccessInner {
             port: self.port,
             url: if self.enabled { self.url.clone() } else { None },
             qr_svg: self.qr_svg.clone(),
+            expires_at: self.expires_at,
         }
     }
 }
 
 /// Build the QR/connect URL: base URL plus the webui's hash-based connection
-/// config (`#baseUrl=<url>&userToken=<token>`), so a phone opening it connects
-/// authenticated without any manual token entry.
-fn build_connect_url(base_url: &str, token: &str) -> String {
+/// config (`#baseUrl=<url>&pair=<code>`). The phone trades the one-use code for
+/// a key of its own, so the server's own token never leaves this machine.
+fn build_connect_url(base_url: &str, code: &str) -> String {
     // Both values are percent-escaped so they cannot inject additional
     // fragment parameters (the webui parses the hash as a query string).
-    // The server token is hex today, but encoding it keeps the contract
-    // robust if the token format ever changes.
-    let encoded = base_url
-        .replace('%', "%25")
-        .replace('#', "%23")
-        .replace('&', "%26");
-    let encoded_token = token
-        .replace('%', "%25")
-        .replace('#', "%23")
-        .replace('&', "%26");
-    format!("{base_url}#baseUrl={encoded}&userToken={encoded_token}")
+    let escape = |v: &str| {
+        v.replace('%', "%25")
+            .replace('#', "%23")
+            .replace('&', "%26")
+    };
+    format!(
+        "{base_url}#baseUrl={}&pair={}",
+        escape(base_url),
+        escape(code)
+    )
+}
+
+/// Read `{"code": ..., "expires_in": ...}` out of a raw HTTP response.
+fn parse_pairing_response(response: &str) -> Result<(String, u64), String> {
+    // Headers come first; a chunked body may wrap the JSON in length lines.
+    let body = response.split_once("\r\n\r\n").map_or("", |(_, b)| b);
+    let json = match (body.find('{'), body.rfind('}')) {
+        (Some(start), Some(end)) if start < end => &body[start..=end],
+        _ => return Err("gptme-server sent no pairing code".to_string()),
+    };
+    let value: serde_json::Value =
+        serde_json::from_str(json).map_err(|e| format!("Unreadable pairing code answer: {e}"))?;
+    let code = value["code"]
+        .as_str()
+        .filter(|c| !c.is_empty())
+        .ok_or("gptme-server sent no pairing code")?;
+    Ok((
+        code.to_string(),
+        value["expires_in"].as_u64().unwrap_or(300),
+    ))
 }
 
 // ── platform-specific helpers ──────────────────────────────────────────────
@@ -108,6 +135,32 @@ fn generate_qr_svg(url: &str) -> Result<String, String> {
         .min_dimensions(200, 200)
         .max_dimensions(300, 300)
         .build())
+}
+
+/// Ask the running sidecar for a pairing code and build the link and QR for it.
+/// Returns `(url, qr_svg, expires_at)`.
+#[cfg(desktop)]
+async fn pairing_link(
+    port: u16,
+    token: &str,
+    base_url: &str,
+) -> Result<(String, String, u64), String> {
+    let headers = format!("Authorization: Bearer {token}\r\nContent-Length: 0\r\n");
+    let (status, response) = crate::http_local(port, "POST", "/api/v2/auth/pairing-code", &headers)
+        .await
+        .ok_or("gptme-server did not answer")?;
+    if status != 200 {
+        return Err(format!(
+            "gptme-server would not make a pairing code (HTTP {status})"
+        ));
+    }
+    let (code, expires_in) = parse_pairing_response(&response)?;
+    let url = build_connect_url(base_url, &code);
+    let qr_svg = generate_qr_svg(&url)?;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    Ok((url, qr_svg, now + expires_in))
 }
 
 // ── Sidecar rebinding (desktop) ────────────────────────────────────────────
@@ -372,10 +425,6 @@ pub async fn enable_lan_access(
         (inner.port, server.token.clone())
     };
     let base_url = format!("http://{lan_ip}:{port}");
-    let connect_url = build_connect_url(&base_url, &token);
-    // Generate QR before touching the sidecar so a failure leaves everything
-    // (state and server binding) unchanged.
-    let qr_svg = generate_qr_svg(&connect_url)?;
 
     // Rebind the sidecar to 0.0.0.0 before reporting success.
     match restart_sidecar_with_lan(&server, Some(&lan_ip)).await {
@@ -385,13 +434,28 @@ pub async fn enable_lan_access(
         }
     }
 
+    // The code is made by the sidecar that now listens on the LAN. If that
+    // fails the server is still exposed, so LAN access stays "enabled" and
+    // the panel offers a new code, instead of hiding the exposure.
+    let pairing = pairing_link(port, &token, &base_url).await;
     let mut inner = state.0.lock().unwrap_or_else(|e| e.into_inner());
     inner.enabled = true;
     inner.lan_ip = Some(lan_ip);
-    inner.url = Some(connect_url.clone());
-    inner.qr_svg = Some(qr_svg);
+    match pairing {
+        Ok((url, qr_svg, expires_at)) => {
+            inner.url = Some(url);
+            inner.qr_svg = Some(qr_svg);
+            inner.expires_at = Some(expires_at);
+        }
+        Err(e) => {
+            log::warn!("LAN access enabled without a pairing code: {e}");
+            inner.url = Some(base_url.clone());
+            inner.qr_svg = None;
+            inner.expires_at = None;
+        }
+    }
 
-    // Never log the connect URL: it embeds the bearer token (userToken=...)
+    // Never log the connect URL: it embeds a pairing code
     // and tauri_plugin_log persists Info logs to disk.
     log::info!("LAN access enabled at {base_url}");
     Ok(inner.build_status())
@@ -427,6 +491,7 @@ pub async fn disable_lan_access(
             inner.lan_ip = None;
             inner.url = None;
             inner.qr_svg = None;
+            inner.expires_at = None;
         }
         log::warn!("LAN disable requested but gptme-server is externally managed");
         return Err(
@@ -449,6 +514,7 @@ pub async fn disable_lan_access(
                 inner.lan_ip = None;
                 inner.url = None;
                 inner.qr_svg = None;
+                inner.expires_at = None;
                 log::info!("LAN access disabled");
             }
             SidecarRebindResult::FailedNoBackend(_) => {
@@ -476,6 +542,41 @@ pub async fn disable_lan_access(
     Err("LAN access is only available on desktop builds".to_string())
 }
 
+/// Make a fresh pairing code for the QR (the old one lasts five minutes and
+/// works once). Only while LAN access is on.
+#[cfg(desktop)]
+#[tauri::command]
+pub async fn refresh_lan_pairing(
+    state: tauri::State<'_, LanAccess>,
+    server: tauri::State<'_, crate::ServerProcess>,
+) -> Result<LanStatus, String> {
+    let (port, base_url) = {
+        let inner = state.0.lock().unwrap_or_else(|e| e.into_inner());
+        match (&inner.lan_ip, inner.enabled) {
+            (Some(ip), true) => (inner.port, format!("http://{ip}:{}", inner.port)),
+            _ => return Err("LAN access is off".to_string()),
+        }
+    };
+    let (url, qr_svg, expires_at) = pairing_link(port, &server.token, &base_url).await?;
+    let mut inner = state.0.lock().unwrap_or_else(|e| e.into_inner());
+    if !inner.enabled {
+        return Err("LAN access was turned off".to_string());
+    }
+    inner.url = Some(url);
+    inner.qr_svg = Some(qr_svg);
+    inner.expires_at = Some(expires_at);
+    Ok(inner.build_status())
+}
+
+#[cfg(not(desktop))]
+#[tauri::command]
+pub async fn refresh_lan_pairing(
+    _state: tauri::State<'_, LanAccess>,
+    _server: tauri::State<'_, crate::ServerProcess>,
+) -> Result<LanStatus, String> {
+    Err("LAN access is only available on desktop builds".to_string())
+}
+
 /// Return the current LAN access status (safe to call at any time).
 #[tauri::command]
 pub fn get_lan_access_status(state: tauri::State<'_, LanAccess>) -> LanStatus {
@@ -497,6 +598,7 @@ mod tests {
             port: 5700,
             url: None,
             qr_svg: None,
+            expires_at: None,
         };
         let status = s.build_status();
         assert!(!status.enabled);
@@ -510,14 +612,15 @@ mod tests {
             enabled: true,
             lan_ip: Some("192.168.1.42".to_string()),
             port: 5700,
-            url: Some("http://192.168.1.42:5700#baseUrl=x&userToken=t".to_string()),
+            url: Some("http://192.168.1.42:5700#baseUrl=x&pair=T".to_string()),
             qr_svg: None,
+            expires_at: None,
         };
         let status = s.build_status();
         assert!(status.enabled);
         assert_eq!(
             status.url,
-            Some("http://192.168.1.42:5700#baseUrl=x&userToken=t".to_string())
+            Some("http://192.168.1.42:5700#baseUrl=x&pair=T".to_string())
         );
     }
 
@@ -529,6 +632,7 @@ mod tests {
             port: 5700,
             url: Some("http://192.168.1.42:5700".to_string()),
             qr_svg: None,
+            expires_at: None,
         };
         let status = s.build_status();
         assert!(status.url.is_none());
@@ -542,31 +646,78 @@ mod tests {
             port: 5700,
             url: Some("http://192.168.1.42:5700".to_string()),
             qr_svg: Some("<svg>test</svg>".to_string()),
+            expires_at: None,
         };
         let status = s.build_status();
         assert_eq!(status.qr_svg, Some("<svg>test</svg>".to_string()));
     }
 
     #[test]
-    fn connect_url_includes_base_url_and_token() {
-        let url = build_connect_url("http://192.168.1.42:5700", "tok");
+    fn connect_url_carries_a_pairing_code_not_a_token() {
+        let url = build_connect_url("http://192.168.1.42:5700", "ABCD-EFGH");
         assert!(url.starts_with("http://192.168.1.42:5700#"));
         assert!(url.contains("baseUrl=http://"));
-        assert!(url.contains("userToken=tok"));
+        assert!(url.contains("pair=ABCD-EFGH"));
+        assert!(!url.contains("userToken"));
     }
 
     #[test]
     fn connect_url_escapes_special_characters() {
         let url = build_connect_url("http://1.2.3.4:5700", "a&b#c%d");
-        assert!(url.contains("userToken=a%26b%23c%25d"));
+        assert!(url.contains("pair=a%26b%23c%25d"));
         assert!(url.contains("baseUrl=http://1.2.3.4:5700"));
     }
 
     #[test]
     #[cfg(desktop)]
     fn qr_svg_roundtrip() {
-        let url = build_connect_url("http://192.168.1.42:5700", "test-token");
+        let url = build_connect_url("http://192.168.1.42:5700", "TEST-CODE");
         let svg = generate_qr_svg(&url).expect("QR generation should succeed");
         assert!(svg.contains("<svg"), "output should be an SVG");
+    }
+
+    #[test]
+    fn pairing_answer_is_read_from_a_plain_or_chunked_body() {
+        let plain = "HTTP/1.1 200 OK\r\nContent-Length: 40\r\n\r\n{\"code\": \"ABCD-EFGH\", \"expires_in\": 300}\n";
+        assert_eq!(
+            parse_pairing_response(plain),
+            Ok(("ABCD-EFGH".to_string(), 300))
+        );
+        let chunked = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n28\r\n{\"code\": \"ABCD-EFGH\", \"expires_in\": 60}\r\n0\r\n\r\n";
+        assert_eq!(
+            parse_pairing_response(chunked),
+            Ok(("ABCD-EFGH".to_string(), 60))
+        );
+        assert!(parse_pairing_response("HTTP/1.1 200 OK\r\n\r\n{}").is_err());
+        assert!(parse_pairing_response("HTTP/1.1 500 Oops\r\n\r\nboom").is_err());
+    }
+
+    #[cfg(desktop)]
+    #[tokio::test]
+    async fn pairing_link_asks_the_server_with_the_bearer_token() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut buf = vec![0u8; 2048];
+            let n = sock.read(&mut buf).await.unwrap();
+            let body = r#"{"code": "ABCD-EFGH", "expires_in": 300}"#;
+            let reply = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            sock.write_all(reply.as_bytes()).await.unwrap();
+            String::from_utf8_lossy(&buf[..n]).into_owned()
+        });
+        let (url, qr, expires_at) = pairing_link(port, "secret", "http://192.168.1.42:5700")
+            .await
+            .unwrap();
+        let request = server.await.unwrap();
+        assert!(request.starts_with("POST /api/v2/auth/pairing-code HTTP/1.1"));
+        assert!(request.contains("Authorization: Bearer secret"));
+        assert!(url.ends_with("&pair=ABCD-EFGH"));
+        assert!(qr.contains("<svg"));
+        assert!(expires_at > 0);
     }
 }
