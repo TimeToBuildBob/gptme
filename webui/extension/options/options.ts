@@ -50,19 +50,33 @@ function normalizeServerUrl(input: string): string | null {
   }
 }
 
+/** How long to wait for the server to answer a pairing request, as the web UI does. */
+const PAIR_TIMEOUT_MS = 15_000;
+
 /** Trade a pairing code for a key of this browser's own; returns an error text, or null on success. */
 async function pairWithCode(serverUrl: string, code: string): Promise<string | null> {
   let response: Response;
+  let body: { key?: string; error?: string };
   try {
+    // One deadline for the answer and its body: a server that accepts the request and never
+    // finishes must not leave the options page's fields disabled until it is reloaded.
+    const signal = AbortSignal.timeout(PAIR_TIMEOUT_MS);
     response = await fetch(`${serverUrl}/api/v2/auth/pair`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ code, name: 'Browser extension' }),
+      signal,
     });
-  } catch {
+    body = (await response.json().catch((e) => {
+      if (signal.aborted) throw e;
+      return {};
+    })) as { key?: string; error?: string };
+  } catch (e) {
+    if (e instanceof DOMException && e.name === 'TimeoutError') {
+      return `${serverUrl} did not answer within ${PAIR_TIMEOUT_MS / 1000} s. Check that the server is running.`;
+    }
     return `Cannot reach ${serverUrl}. Check that the server is running.`;
   }
-  const body = (await response.json().catch(() => ({}))) as { key?: string; error?: string };
   if (!response.ok || !body.key) {
     return body.error ?? `Pairing failed (${response.status}).`;
   }
@@ -70,14 +84,19 @@ async function pairWithCode(serverUrl: string, code: string): Promise<string | n
   // stores the key and the address together. Storage never keeps the key beside another address.
   el<HTMLInputElement>('apiKey').value = body.key;
   let previous: string | undefined;
+  let read = false;
   try {
     previous = ((await chrome.storage.local.get(['apiKey'])) as StorageLocal).apiKey;
+    read = true;
     await chrome.storage.local.set({ apiKey: body.key });
     await chrome.storage.sync.set({ serverUrl });
   } catch (e) {
-    // Put back what was stored, so key and address still belong together.
-    if (previous) await chrome.storage.local.set({ apiKey: previous }).catch(() => {});
-    else await chrome.storage.local.remove('apiKey').catch(() => {});
+    // Put back what was stored, so key and address still belong together. If the old key could
+    // not be read, nothing was written yet, and there is nothing to put back.
+    if (read) {
+      if (previous) await chrome.storage.local.set({ apiKey: previous }).catch(() => {});
+      else await chrome.storage.local.remove('apiKey').catch(() => {});
+    }
     return `Paired, but the settings could not be stored (${e instanceof Error ? e.message : e}). Press Save to keep this key.`;
   }
   return null;

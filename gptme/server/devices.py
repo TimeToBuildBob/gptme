@@ -10,6 +10,7 @@ command line can use it without starting a server.
 """
 
 import contextlib
+import copy
 import hashlib
 import json
 import logging
@@ -354,7 +355,9 @@ def remove_device(device_id: str) -> bool:
     removal could not be written (the device is then still paired).
     """
     with _locked():
-        data = _load()
+        # A copy: ``_load`` hands out the dict the cache holds, and a reader on
+        # another thread must not see the removal before it is saved.
+        data = copy.deepcopy(_load())
         for device in data["devices"]:
             if device["id"] == device_id and not device["removed_at"]:
                 device["removed_at"] = time.time()

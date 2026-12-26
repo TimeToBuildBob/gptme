@@ -396,6 +396,22 @@ def test_failed_save_leaves_no_phantom_change(data_dir, monkeypatch):
     assert device is not None and not removed
 
 
+def test_removal_is_not_visible_to_readers_before_it_is_saved(data_dir, monkeypatch):
+    code, _ = devices.create_pairing_code()
+    device_id, _key = devices.redeem_pairing_code(code) or ("", "")
+    seen_mid_save: list[bool] = []
+
+    def refuse(*_a, **_k):
+        # A reader on another thread, while the removal is being written.
+        seen_mid_save.append(devices.get_device(device_id) is not None)
+        raise OSError("read-only")
+
+    monkeypatch.setattr(devices.os, "replace", refuse)
+    with pytest.raises(OSError, match="Could not save"):
+        devices.remove_device(device_id)
+    assert seen_mid_save == [True]  # still paired until the save succeeds
+
+
 def test_an_unreadable_file_is_set_aside_not_overwritten(data_dir):
     code, _ = devices.create_pairing_code()
     device_id, _key = devices.redeem_pairing_code(code) or ("", "")
