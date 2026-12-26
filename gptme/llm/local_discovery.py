@@ -33,7 +33,7 @@ from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from http.client import HTTPConnection, HTTPException
-from typing import Literal
+from typing import Any, Literal
 from urllib.parse import urlparse
 
 logger = logging.getLogger(__name__)
@@ -200,10 +200,55 @@ def save_discovered_provider(result: DiscoveryResult, model: str) -> str:
         api_key=existing.api_key if existing else None,
         api_key_env=existing.api_key_env if existing else None,
         default_model=model,
-        tool_format="tool" if _ollama_model_has_tools(result, model) else None,
     )
+    if result.candidate.name == "ollama":
+        provider = replace(provider, **_ollama_settings(result, model))
     save_provider_config(provider, local=existing is not None)
-    return f"{name}/{model}"
+    return f"{name}/{provider.default_model}"
+
+
+# Enough for the short instructions and a conversation; about 0.5 GB of memory
+# more than Ollama's 4,096 for a 4B model.
+SMALL_WINDOW = 16_384
+# From here on the full instructions leave room for the conversation.
+FULL_WINDOW = 32_768
+
+
+def _ollama_settings(result: DiscoveryResult, model: str) -> dict[str, Any]:
+    """What to save for an Ollama model: its tool format, window and instructions.
+
+    Without a graphics card Ollama gives a model 4,096 tokens, which gptme's
+    instructions fill. A request can't ask for more through ``/v1``, but a copy
+    of the model's settings can. It shares the weights, so it takes no disk space.
+    """
+    settings: dict[str, Any] = {}
+    if _ollama_model_has_tools(result, model):
+        settings["tool_format"] = "tool"
+    # Loading takes a while, and the first question needs it anyway.
+    if _ollama_call(result, "/api/generate", {"model": model}, timeout=120) is None:
+        return settings
+    loaded = (_ollama_call(result, "/api/ps") or {}).get("models")
+    running = next(
+        (m for m in loaded or [] if isinstance(m, dict) and m.get("name") == model), {}
+    )
+    window, size = running.get("context_length"), running.get("size")
+    if type(window) is not int or type(size) is not int:
+        return settings
+    on_gpu = size > 0 and running.get("size_vram") == size
+    if window < SMALL_WINDOW:
+        bigger = f"{model}-gptme" if ":" in model else f"{model}:gptme"
+        body = {
+            "model": bigger,
+            "from": model,
+            "parameters": {"num_ctx": SMALL_WINDOW},
+            "stream": False,
+        }
+        if _ollama_call(result, "/api/create", body) is not None:
+            settings["default_model"], window = bigger, SMALL_WINDOW
+    settings["context"] = window
+    if window < FULL_WINDOW or not on_gpu:
+        settings["instructions"] = "short"
+    return settings
 
 
 def _ollama_model_has_tools(result: DiscoveryResult, model: str) -> bool:
@@ -212,29 +257,40 @@ def _ollama_model_has_tools(result: DiscoveryResult, model: str) -> bool:
     Ollama answers a request with tools for any other model with an error, so
     without a clear yes the model keeps gptme's text format.
     """
-    if result.candidate.name != "ollama":
-        return False
+    shown = _ollama_call(result, "/api/show", {"model": model}) or {}
+    capabilities = shown.get("capabilities")
+    return isinstance(capabilities, list) and "tools" in capabilities
+
+
+def _ollama_call(
+    result: DiscoveryResult,
+    path: str,
+    body: dict[str, Any] | None = None,
+    timeout: float = 5,
+) -> dict[str, Any] | None:
+    """Call Ollama's own API on this computer; None when it doesn't work."""
     parsed = urlparse(result.candidate.base_url)
     if not _is_loopback_host(parsed.hostname or ""):
-        return False
-    conn = HTTPConnection(parsed.hostname or "", parsed.port or 80, timeout=5)
+        return None
+    conn = HTTPConnection(parsed.hostname or "", parsed.port or 80, timeout=timeout)
     try:
         conn.request(
-            "POST",
-            "/api/show",
-            body=json.dumps({"model": model}),
+            "POST" if body else "GET",
+            path,
+            body=json.dumps(body) if body else None,
             headers={"Content-Type": "application/json", "User-Agent": USER_AGENT},
         )
         resp = conn.getresponse()
-        # Holds the model's licence and template too, so it can be long.
-        body = resp.read(4 * 1024 * 1024)
-        capabilities = json.loads(body)["capabilities"] if resp.status == 200 else []
-        return "tools" in capabilities
-    except (OSError, HTTPException, ValueError, KeyError, TypeError) as e:
-        logger.info("Could not ask Ollama what %s supports: %s", model, e)
-        return False
+        # /api/show holds the model's licence and template too: it can be long.
+        answer = json.loads(resp.read(4 * 1024 * 1024))
+        if resp.status == 200 and isinstance(answer, dict):
+            return answer
+        logger.info("Ollama answered %s with %s", path, resp.status)
+    except (OSError, HTTPException, ValueError) as e:
+        logger.info("Ollama didn't answer %s: %s", path, e)
     finally:
         conn.close()
+    return None
 
 
 def _probe_one(

@@ -179,6 +179,9 @@ class ModelMeta:
     # pricing. Kept last for positional compatibility.
     price_tiers: tuple[PriceTier, ...] = ()
 
+    # Slow model on this computer: short instructions and few tools by default.
+    short_instructions: bool = False
+
     def effective_prices(self, prompt_tokens: int) -> tuple[float, float, float | None]:
         """Return (price_input, price_output, price_cache_read) for a prompt size.
 

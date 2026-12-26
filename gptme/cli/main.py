@@ -1245,6 +1245,7 @@ def main(
     from ..profiles import get_profile
     from ..prompts import (
         PromptSectionStat,
+        default_prompt,
         format_prompt_stats,
         get_prompt,
         get_prompt_stats,
@@ -1395,9 +1396,9 @@ def main(
             # Resolve prompt type using project config if --system was not set
             effective_prompt_system = prompt_system
             if effective_prompt_system is None:
-                effective_prompt_system = (
-                    config.project.system if config.project else None
-                ) or "full"
+                effective_prompt_system = default_prompt(
+                    config.project, config.chat.model
+                )
 
             logger.debug(f"Using tools: {config.chat.tools}")
             try:
@@ -1553,9 +1554,9 @@ def main(
     # Only an explicit --system may override the conversation's own saved system
     # prompt on a resume; the defaults resolved below must not.
     explicit_system = prompt_system
-    # Resolve effective system prompt type: CLI flag > gptme.toml [prompt] system > "full"
+    # CLI flag > gptme.toml [prompt] system > short for a small local model > "full"
     if prompt_system is None:
-        prompt_system = (config.project.system if config.project else None) or "full"
+        prompt_system = default_prompt(config.project, config.chat.model)
 
     # early init tools to generate system prompt
     # We pass the tool_allowlist CLI argument. If it's not provided, init_tools

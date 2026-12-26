@@ -67,7 +67,7 @@ from gptme.llm.validate import (
     ApiKeyValidationStatus,
     validate_api_key_status,
 )
-from gptme.prompts import _loaded_agent_files_var, get_prompt
+from gptme.prompts import _loaded_agent_files_var, default_prompt, get_prompt
 
 from ..commands import handle_cmd
 from ..config import get_project_config
@@ -2893,7 +2893,7 @@ class _ConversationCreate(NamedTuple):
     messages: list[
         tuple[Literal["system", "user", "assistant"], str, datetime, list[str]]
     ]
-    prompt: str
+    prompt: str | None  # None: the default for the model
     # The request asked for the default "@log" workspace, which is resolved
     # under the conversation lock (see _create_conversation).
     workspace_is_log: bool = False
@@ -2984,8 +2984,8 @@ def _parse_conversation_create(
     config_raw = req_json.get("config", {})
     if not isinstance(config_raw, dict):
         return flask.jsonify({"error": "'config' must be an object"}), 400
-    prompt = req_json.get("prompt", "full")
-    if not isinstance(prompt, str):
+    prompt = req_json.get("prompt")
+    if "prompt" in req_json and not isinstance(prompt, str):
         return flask.jsonify({"error": "'prompt' must be a string"}), 400
 
     # Load or create the chat config, overriding values from request config if provided
@@ -3118,7 +3118,9 @@ def _create_conversation(
             # Default tools before building the prompt so it only advertises tools the
             # conversation will actually have.
             if _tools_unset(chat_config.tools):
-                chat_config.tools = _default_conversation_tools()
+                chat_config.tools = _default_conversation_tools(
+                    _effective_model(chat_config)
+                )
         # InvalidConfigError from the workspace gptme.toml, or an invalid TOOL_ALLOWLIST
         except ValueError as exc:
             shutil.rmtree(logdir, ignore_errors=True)
@@ -3140,6 +3142,8 @@ def _create_conversation(
         # The config PATCH rebuild below must use the same resolution, so keep this
         # in the shared helper rather than inlining it here.
         _prompt_tool_format = _resolve_prompt_tool_format(chat_config)
+        if prompt is None:
+            prompt = default_prompt(None, _effective_model(chat_config))
 
         # A new conversation owns a new dedup set. Flask reuses request threads and
         # does not reset this ContextVar, so a set bound by an earlier conversation
@@ -5006,6 +5010,7 @@ def api_conversation_config_patch(conversation_id: str):
             new_system_msgs = list(
                 get_prompt(
                     tools=tools,
+                    prompt=default_prompt(None, _effective_model(chat_config)),
                     tool_format=_resolve_prompt_tool_format(chat_config),
                     interactive=chat_config.interactive,
                     model=_effective_model(chat_config),

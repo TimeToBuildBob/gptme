@@ -320,6 +320,10 @@ class ProviderConfig:
     default_model: str | None = None
     # How ``default_model`` calls tools: "tool" sends them natively.
     tool_format: Literal["markdown", "xml", "tool"] | None = None
+    # The context window of ``default_model``, in tokens.
+    context: int | None = None
+    # "short": ``default_model`` gets the short instructions and four tools.
+    instructions: Literal["full", "short"] | None = None
 
     def __post_init__(self) -> None:
         # Callers already turn TypeError into "skip this provider" (or a
@@ -333,6 +337,12 @@ class ProviderConfig:
                 raise TypeError(f"provider {key} must be a string")
         if self.tool_format not in (None, "markdown", "xml", "tool"):
             raise TypeError('provider tool_format must be "markdown", "xml" or "tool"')
+        if self.context is not None and (
+            type(self.context) is not int or self.context < 1
+        ):
+            raise TypeError("provider context must be a positive integer")
+        if self.instructions not in (None, "full", "short"):
+            raise TypeError('provider instructions must be "full" or "short"')
 
     def get_api_key(self, config: "Config") -> str:
         """Get the API key from direct value or environment variable."""

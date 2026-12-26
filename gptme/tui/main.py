@@ -27,7 +27,7 @@ from ..init import init, init_logging
 from ..logmanager import LogManager
 from ..logmanager.manager import UnreadableConversationError
 from ..message import set_output_format
-from ..prompts import get_prompt
+from ..prompts import default_prompt, get_prompt
 from ..tools import get_tools
 from ..util.auto_naming import generate_conversation_id
 from ..util.conversation_ids import (
@@ -580,6 +580,7 @@ def main(
         if is_existing
         else get_prompt(
             get_tools(),
+            prompt=default_prompt(config.project, config.chat.model),
             tool_format=config.chat.tool_format,
             interactive=True,
             model=config.chat.model,

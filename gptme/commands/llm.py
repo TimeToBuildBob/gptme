@@ -91,7 +91,7 @@ def _replacement_prompt(
         set_config,
     )
     from ..profiles import get_profile  # fmt: skip
-    from ..prompts import get_prompt  # fmt: skip
+    from ..prompts import default_prompt, get_prompt  # fmt: skip
     from ..tools import get_tools  # fmt: skip
     from .resume_prompt import (  # fmt: skip
         ResumePromptArgs,
@@ -107,9 +107,7 @@ def _replacement_prompt(
     # A full reload would clear loaded tools and discard the active chat config.
     set_config(replace(get_config(), user=load_user_config()))
     project_config = get_project_config(chat_config.workspace)
-    prompt = (project_config.system if project_config else None) or "full"
-    if system_prompt:
-        prompt = system_prompt
+    prompt = system_prompt or default_prompt(project_config, model)
     # Carry the conversation's persisted agent profile into the replacement:
     # otherwise a runtime /model or /tools switch silently drops the profile
     # that the superseded startup prompt used to carry.

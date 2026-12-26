@@ -25,7 +25,7 @@ from ..config import ChatConfig
 from ..dirs import get_logs_dir
 from ..logmanager import LogManager
 from ..message import Message
-from ..prompts import get_prompt
+from ..prompts import default_prompt, get_prompt
 from ..tools import get_toolchain
 from ..util.file_write import fsync_directory
 from ..util.git_cmd import GIT_CMD, git_inspect_cmd, git_inspect_env
@@ -720,13 +720,14 @@ def create_task_conversation(task: Task, workspace: Path | None = None) -> str:
         _resolve_prompt_tool_format,
     )
 
+    model = _effective_model(chat_config)
     # Create initial system messages
     messages = get_prompt(
         tools=list(get_toolchain(tools, strict=False)),
         interactive=True,
         tool_format=_resolve_prompt_tool_format(chat_config),
-        model=_effective_model(chat_config),
-        prompt="full",
+        model=model,
+        prompt=default_prompt(None, model),
         workspace=workspace,
         agent_path=None,
         initial_prompt=task_prompt,

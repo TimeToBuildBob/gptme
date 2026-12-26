@@ -10,10 +10,10 @@ from collections.abc import Iterable
 from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, cast
 
 from ..config import get_config, get_project_config
-from ..llm.models import get_recommended_model
+from ..llm.models import get_recommended_model, uses_short_instructions
 from ..message import CheckoutTrustMetadata, Message
 from ..tools import ToolFormat, ToolSpec, get_available_tools
 from ..util import document_prompt_function
@@ -21,6 +21,7 @@ from ..util.tokens import len_tokens
 from ..util.workspace import workspace_scope
 
 if TYPE_CHECKING:
+    from ..config import ProjectConfig
     from ..profiles import Profile
 
 # Agent instruction files — always loaded (layered: user-level + project-level)
@@ -88,6 +89,19 @@ class PromptStats:
     total_tokens: int
     cacheable_tokens: int
     dynamic_tokens: int
+
+
+# With short instructions a model gets only the tools for files and commands.
+SHORT_INSTRUCTIONS_TOOLS = ("shell", "save", "patch", "read")
+
+
+def default_prompt(project: "ProjectConfig | None", model: str | None) -> PromptType:
+    """The instructions when nobody asked for a kind: the project's choice, or
+    the short ones for a model on this computer that would read the full for minutes.
+    """
+    if project and project.system:
+        return cast("PromptType", project.system)
+    return "short" if uses_short_instructions(model) else "full"
 
 
 def _join_messages(msgs: list[Message]) -> Message:

@@ -382,6 +382,14 @@ def get_model(model: str) -> ModelMeta:
     return meta
 
 
+def uses_short_instructions(model: str | None) -> bool:
+    """Whether new conversations with ``model`` start with short instructions."""
+    try:
+        return bool(model) and get_model(model or "").short_instructions
+    except ValueError:
+        return False
+
+
 def _resolve_model(model: str) -> ModelMeta:
     # Apply provider aliases (e.g. "gptme.ai" -> "gptme")
     if "/" in model:
@@ -414,13 +422,15 @@ def _resolve_model(model: str) -> ModelMeta:
         if custom_provider:
             # Custom provider - store full model path, use "unknown" as provider type
             # The routing logic in __init__.py handles custom providers via is_custom_provider()
-            # Another model of the same server may not support native tool calls.
-            is_default = model == f"{provider_prefix}/{custom_provider.default_model}"
-            return ModelMeta(
-                provider="unknown",
-                model=model,
-                context=128_000,
-                default_tool_format=custom_provider.tool_format if is_default else None,
+            meta = ModelMeta(provider="unknown", model=model, context=128_000)
+            # The rest describes one model; another one of this server may differ.
+            if model != f"{provider_prefix}/{custom_provider.default_model}":
+                return meta
+            return replace(
+                meta,
+                context=custom_provider.context or meta.context,
+                default_tool_format=custom_provider.tool_format,
+                short_instructions=custom_provider.instructions == "short",
             )
 
         # Check if model starts with a plugin provider prefix

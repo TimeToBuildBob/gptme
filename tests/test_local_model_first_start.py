@@ -445,3 +445,162 @@ def test_window_advice_names_the_setting_of_ollama():
     with patch("gptme.tools.autocompact.recovery._is_own_server", return_value=True):
         advice = overflow_advice(_still_too_long(error, "local/qwen3.5:4b"))
     assert advice and "OLLAMA_CONTEXT_LENGTH=32768" in advice
+
+
+class _Ollama(BaseHTTPRequestHandler):
+    """Answers the calls that setup makes like Ollama 0.40 does."""
+
+    window, vram, create_status = 4096, 0, 200
+    calls: list[tuple[str, dict]] = []
+
+    def _answer(self, status, body):
+        self.send_response(status)
+        self.end_headers()
+        self.wfile.write(json.dumps(body).encode())
+
+    def do_GET(self):
+        running = {
+            "name": "qwen3.5:4b",
+            "size": 100,
+            "size_vram": self.vram,
+            "context_length": self.window,
+        }
+        self._answer(200, {"models": [running]})
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.calls.append((self.path, body))
+        if self.path == "/api/show":
+            self._answer(200, {"capabilities": ["completion", "tools"]})
+        elif self.path == "/api/create":
+            self._answer(self.create_status, {"status": "success"})
+        else:
+            self._answer(200, {"done": True})
+
+    def log_message(self, format, *args):
+        pass
+
+
+@pytest.mark.parametrize(
+    ("window", "vram", "create_status", "model", "context", "instructions"),
+    [
+        # Ollama's default without a graphics card: a copy with a larger window
+        (4096, 0, 200, "qwen3.5:4b-gptme", 16384, "short"),
+        # an old or locked-down Ollama can't make one
+        (4096, 0, 500, "qwen3.5:4b", 4096, "short"),
+        # large enough, but reading the full instructions takes minutes on a CPU
+        (32768, 0, 200, "qwen3.5:4b", 32768, "short"),
+        (32768, 60, 200, "qwen3.5:4b", 32768, "short"),
+        (16384, 100, 200, "qwen3.5:4b", 16384, "short"),
+        (32768, 100, 200, "qwen3.5:4b", 32768, None),
+    ],
+)
+def test_ollama_model_gets_a_window_and_instructions_that_fit(
+    window, vram, create_status, model, context, instructions
+):
+    calls: list[tuple[str, dict]] = []
+    answers = {"window": window, "vram": vram, "create_status": create_status}
+    handler = type("Handler", (_Ollama,), {**answers, "calls": calls})
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    result = _ollama_result()
+    base_url = f"http://127.0.0.1:{server.server_port}/v1"
+    result = replace(result, candidate=replace(result.candidate, base_url=base_url))
+    try:
+        with (
+            patch("gptme.config.get_config", return_value=Config(user=UserConfig())),
+            patch("gptme.config.save_provider_config") as save,
+        ):
+            assert save_discovered_provider(result, "qwen3.5:4b") == f"ollama/{model}"
+    finally:
+        server.shutdown()
+        server.server_close()
+    saved = save.call_args.args[0]
+    assert (saved.default_model, saved.context) == (model, context)
+    assert (saved.instructions, saved.tool_format) == (instructions, "tool")
+    created = [body for path, body in calls if path == "/api/create"]
+    assert len(created) == (window < 16384)
+    if created:
+        assert created[0]["from"] == "qwen3.5:4b"
+        assert created[0]["parameters"] == {"num_ctx": 16384}
+
+
+@pytest.fixture
+def small_model(monkeypatch):
+    entry = ProviderConfig(
+        name="ollama",
+        base_url="http://127.0.0.1:1/v1",
+        default_model="m",
+        tool_format="tool",
+        context=16384,
+        instructions="short",
+    )
+    monkeypatch.setattr(
+        "gptme.llm.models.resolution._get_custom_provider_config",
+        lambda name: entry if name == "ollama" else None,
+    )
+
+
+def test_short_instructions_are_for_the_saved_model_only(small_model):
+    from gptme.config import ProjectConfig
+    from gptme.prompts import default_prompt
+
+    meta = get_model("ollama/m")
+    assert (meta.context, meta.short_instructions) == (16384, True)
+    other = get_model("ollama/other")
+    assert (other.context, other.short_instructions) == (128_000, False)
+    assert default_prompt(None, "ollama/m") == "short"
+    assert default_prompt(None, "ollama") == "short"
+    assert default_prompt(None, "ollama/other") == "full"
+    assert default_prompt(None, None) == "full"
+    assert default_prompt(ProjectConfig(system="full"), "ollama/m") == "full"
+
+
+@pytest.mark.parametrize(
+    ("model", "allowlist", "tools"),
+    [
+        ("ollama/m", None, ["shell", "save", "patch", "read"]),
+        ("ollama/m", "shell,read", ["shell", "read"]),
+        ("ollama/other", None, None),
+    ],
+)
+def test_new_conversation_with_short_instructions_gets_four_tools(
+    small_model, tmp_path, monkeypatch, model, allowlist, tools
+):
+    from gptme.config.cli_setup import setup_config_from_cli
+
+    monkeypatch.delenv("TOOL_ALLOWLIST", raising=False)
+    config = setup_config_from_cli(
+        workspace=tmp_path,
+        logdir=tmp_path / "log",
+        model=model,
+        tool_allowlist=allowlist,
+    )
+    assert config.chat
+    assert config.chat.tools == tools
+
+
+@pytest.mark.parametrize(
+    "bad", [{"context": 0}, {"context": True}, {"instructions": "x"}]
+)
+def test_provider_entry_refuses_bad_window_or_instructions(bad):
+    with pytest.raises(TypeError):
+        ProviderConfig(name="x", base_url="http://127.0.0.1:1/v1", **bad)
+
+
+def test_provider_entry_keeps_window_and_instructions():
+    doc = tomlkit.document()
+    entry = ProviderConfig(
+        name="x", base_url="http://h/v1", context=16384, instructions="short"
+    )
+    _add_provider_to_doc(doc, entry)
+    assert ProviderConfig(**doc.unwrap()["providers"][0]) == entry
+
+
+def test_short_prompt_names_the_working_directory(tmp_path):
+    from gptme.prompts import get_prompt
+
+    text = "\n".join(
+        m.content for m in get_prompt([], prompt="short", workspace=tmp_path)
+    )
+    assert f"**Working Directory:** {tmp_path}" in text

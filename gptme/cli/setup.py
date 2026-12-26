@@ -732,11 +732,20 @@ def _setup_local_provider(
         picked = Prompt.ask("Model", choices=choices, default="1")
         chosen_model = models[int(picked) - 1]
 
-    full_model = save_discovered_provider(result, chosen_model)
+    # Loads the model, which the first question needs anyway.
+    with console.status(f"Loading {escape(chosen_model)}..."):
+        full_model = save_discovered_provider(result, chosen_model)
     set_config_value("models.default", full_model)
     console.print(
         f"[green]✅ {result.candidate.display_name} connected ({full_model})[/green]"
     )
+    saved_model = full_model.split("/", 1)[1]
+    if saved_model != chosen_model:
+        console.print(
+            f"   {result.candidate.display_name}'s window for {chosen_model} is too small "
+            f"for gptme, so it now also lists {saved_model}: the same model with a larger "
+            "window. It takes no extra disk space."
+        )
     return full_model.split("/", 1)[0], ""
 
 
@@ -901,9 +910,14 @@ def set_up_first_provider(config: Config, tool_format: str | None) -> None:
     chat.model = model.full
     if not tool_format and not get_config().get_env("TOOL_FORMAT"):
         chat.tool_format = model.default_tool_format or chat.tool_format
+    if model.short_instructions and chat.tools is None:
+        from ..prompts import SHORT_INSTRUCTIONS_TOOLS
+
+        chat.tools = list(SHORT_INSTRUCTIONS_TOOLS)
     if chat._logdir is not None:
         saved = ChatConfig.from_logdir(chat._logdir)
         saved.model, saved.tool_format = chat.model, chat.tool_format
+        saved.tools = chat.tools
         saved.save()
 
 

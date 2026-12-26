@@ -23,7 +23,7 @@ from ..llm.models import get_default_model
 from ..logmanager import LogManager
 from ..message import Message
 from ..prompt_queue import PromptQueueError, queue_prompt
-from ..prompts import get_prompt
+from ..prompts import default_prompt, get_prompt
 from ..tools import get_toolchain
 from ..util.content import is_message_command
 from . import a2a_peers
@@ -283,17 +283,18 @@ def _create_task_conversation(task_id: str, user_text: str) -> ConversationSessi
     logdir.mkdir(parents=True, exist_ok=False)
     _write_origin_marker(task_id)
     chat_config = ChatConfig.load_or_create(logdir, request_config)
-    if _tools_unset(chat_config.tools):
-        chat_config.tools = _default_conversation_tools()
-
     from .api_v2 import _effective_model, _resolve_prompt_tool_format
+
+    model = _effective_model(chat_config)
+    if _tools_unset(chat_config.tools):
+        chat_config.tools = _default_conversation_tools(model)
 
     msgs = get_prompt(
         tools=list(get_toolchain(chat_config.tools, strict=False)),
         interactive=chat_config.interactive,
         tool_format=_resolve_prompt_tool_format(chat_config),
-        model=_effective_model(chat_config),
-        prompt="full",
+        model=model,
+        prompt=default_prompt(None, model),
         workspace=chat_config.workspace,
         agent_path=chat_config.agent,
         initial_prompt=user_text,

@@ -82,3 +82,29 @@ def test_refuses_what_is_not_running(client, running, body, status):
     with patch("gptme.server.local_models_api.save_discovered_provider") as save:
         assert client.post(URL, json=body).status_code == status
     save.assert_not_called()
+
+
+@pytest.mark.parametrize(("instructions", "few"), [("short", True), (None, False)])
+def test_new_conversation_fits_a_small_local_model(
+    client, monkeypatch, tmp_path, instructions, few
+):
+    from gptme.config import save_provider_config
+    from gptme.config.models import ProviderConfig
+
+    monkeypatch.delenv("TOOL_ALLOWLIST", raising=False)
+    entry = ProviderConfig(
+        name="small",
+        base_url="http://127.0.0.1:1/v1",
+        default_model="m",
+        instructions=instructions,
+    )
+    save_provider_config(entry)
+    url = f"/api/v2/conversations/small-{tmp_path.name}"
+    config = {"chat": {"model": "small/m", "workspace": str(tmp_path)}}
+    response = client.put(url, json={"config": config, "messages": []})
+    assert response.status_code == 200, response.get_json()
+
+    tools = client.get(f"{url}/config").get_json()["chat"]["tools"]
+    assert (set(tools) == {"shell", "save", "patch", "read"}) == few
+    system = "\n".join(m["content"] for m in client.get(url).get_json()["log"])
+    assert ("## Code Editing Strategy" not in system) == few

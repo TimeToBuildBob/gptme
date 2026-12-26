@@ -34,6 +34,7 @@ from .resolution import (
     get_model,
     log_warn_once,
     set_default_model,
+    uses_short_instructions,
 )
 from .types import (
     MODEL_ALIASES,
@@ -90,4 +91,5 @@ __all__ = [
     "model_to_dict",
     "recommended_models_rows",
     "set_default_model",
+    "uses_short_instructions",
 ]

@@ -473,12 +473,13 @@ def _configured_default_tools() -> list[str] | None:
     )
 
 
-def _default_conversation_tools() -> list[str]:
+def _default_conversation_tools(model: str | None = None) -> list[str]:
     """Tool names a new conversation gets when the client doesn't pick any.
 
     Honors the server's ``--tools`` selection, else the ``TOOL_ALLOWLIST``
     setting, including MCP tools named individually (not through
-    presets/globs/hints); without either, every available non-MCP tool.
+    presets/globs/hints); without either, every available non-MCP tool, or the
+    few that go with the short instructions when ``model`` gets those.
     File-path entries are kept verbatim (get_toolchain() skips them).
     """
     from ..tools import get_toolchain
@@ -486,6 +487,12 @@ def _default_conversation_tools() -> list[str]:
     allowlist = _server_tool_allowlist()
     if allowlist is None:
         allowlist = _configured_default_tools()
+    if allowlist is None:
+        from ..llm.models import uses_short_instructions
+        from ..prompts import SHORT_INSTRUCTIONS_TOOLS
+
+        if uses_short_instructions(model):
+            allowlist = list(SHORT_INSTRUCTIONS_TOOLS)
     names = [
         t.name
         for t in get_toolchain(allowlist, strict=False)

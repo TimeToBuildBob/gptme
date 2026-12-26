@@ -59,6 +59,16 @@ def _get_model_default_tool_format(model: str | None) -> str | None:
         return None
 
 
+def _starts_with_short_instructions(model: str | None) -> bool:
+    """Like ``uses_short_instructions``, also for a model that isn't named yet."""
+    from ..llm import list_available_providers
+    from ..llm.models import uses_short_instructions
+
+    if model is None and (available := list_available_providers()):
+        model = available[0][0]
+    return uses_short_instructions(model)
+
+
 def _normalize_tool_allowlist(allowlist: list[str] | None) -> list[str] | None:
     """Normalize an allowlist while preserving custom tool file paths and preset names.
 
@@ -560,6 +570,16 @@ def setup_config_from_cli(
             **config.chat.env,
             "PRUNE_TOOL_OUTPUT": "1" if prune_tool_output else "0",
         }
+
+    if (
+        config.chat.tools is None
+        and resolved_tool_allowlist is None
+        and existing_chat_config is None
+        and _starts_with_short_instructions(resolved_model)
+    ):
+        from ..prompts import SHORT_INSTRUCTIONS_TOOLS
+
+        resolved_tool_allowlist = list(SHORT_INSTRUCTIONS_TOOLS)
 
     # Set tools if not already set or if a CLI override was provided
     if config.chat.tools is None or tool_allowlist is not None:
