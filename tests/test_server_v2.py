@@ -9229,6 +9229,15 @@ def test_v2_message_sent_again_after_a_restart_is_saved_once(
     log = client.get(url).get_json()["log"]
     assert len([m for m in log if m["content"] == content]) == 1
 
+    # The model may be answering it already, started from another window.
+    monkeypatch.setattr(
+        "gptme.server.api_v2_sessions.SessionManager.conversation_generating",
+        lambda *a: True,
+    )
+    assert client.post(url, json=body).status_code == status
+    body["client_id"] = "another"
+    assert client.post(url, json=body).status_code == 409
+
 
 def test_v2_command_sent_again_gets_the_same_answer(client: FlaskClient):
     """Without ``awaiting_reply`` the client asks the model for a reply to it."""

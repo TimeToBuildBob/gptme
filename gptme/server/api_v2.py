@@ -3322,13 +3322,13 @@ def _answer_if_still_saved(
 
 
 def _answer_from_log(log: LogManager, client_id: str) -> dict | None:
-    """The same from the ids in the log, which outlive a restart of the server."""
+    """The same from the ids in the log, once a restart or 1000 newer ids took ours."""
     for m in log.full_log.messages:
         if (m.metadata or {}).get("client_id") == client_id:
             if m.role == "user" and is_message_command(m.content):
                 # Whether it ran to its end, and what it answered, is gone.
                 return {
-                    "error": "The server restarted after this command was sent. To run it again, send it again as a new message."
+                    "error": "The server no longer knows how this command ended. To run it again, send it again as a new message."
                 }
             return {"status": "ok"}
     return None
@@ -3439,6 +3439,14 @@ def api_conversation_post(conversation_id: str):
             or SessionManager.conversation_executing_current_tools(conversation_id)
             or SessionManager.command_is_active(conversation_id)
         ):
+            # What is generated may be the reply to this very message.
+            with contextlib.suppress(Exception):
+                if client_id and (
+                    answer := _answer_from_log(
+                        LogManager.load(logdir, branch=branch, lock=False), client_id
+                    )
+                ):
+                    return flask.jsonify(answer), 409 if "error" in answer else 200
             return (
                 flask.jsonify(
                     {"error": "Cannot add message while generation is in progress"}
