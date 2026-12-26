@@ -1228,7 +1228,7 @@ def main(
         stamp_prompt_args,
     )
     from ..config import ensure_workspace_dir, get_config, setup_config_from_cli
-    from ..init import init_logging
+    from ..init import _can_read_answers, init_logging
     from ..llm import get_provider_from_model, is_custom_provider
     from ..llm.models import get_model
     from ..logmanager.manager import UnreadableConversationError
@@ -1542,7 +1542,7 @@ def main(
         )
     except ValueError as e:
         raise click.UsageError(str(e)) from e
-    if interactive and output_format != "json" and sys.stdin.isatty():
+    if interactive and output_format != "json" and _can_read_answers():
         from .setup import set_up_first_provider
 
         with _ends_gptme_on_error(

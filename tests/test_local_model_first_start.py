@@ -424,6 +424,7 @@ def test_failed_first_setup_leaves_no_empty_conversation(
     monkeypatch.setattr(cli_main, "pick_log", lambda: logdir)
     monkeypatch.delenv("PYTEST_CURRENT_TEST")  # it turns the interactive mode off
     monkeypatch.setattr("sys.stdin.isatty", lambda: True, raising=False)
+    monkeypatch.setattr("sys.stdin.readable", lambda: True, raising=False)
     with (
         patch("gptme.cli.setup.set_up_first_provider", side_effect=error) as set_up,
         pytest.raises(SystemExit) as exited,
