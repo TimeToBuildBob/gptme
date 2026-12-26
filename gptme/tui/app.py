@@ -4747,12 +4747,18 @@ class GptmeApp(App):
             return
 
         if is_shell_shortcut(text):
-            if in_dialog:
+            if in_dialog or self.generating:
                 # A queued line is prose when it is sent (it would reach the
                 # model and attach the files it names), and commands can't run
-                # while a turn is going. Keep what was typed until it is answered.
+                # while a turn is going. Keep what was typed, so it can be
+                # sent once the dialog is answered or the turn is over.
                 chat_input.text = event.value
-                self._show_info("Answer the open dialog before running a ! command.")
+                self._show_info(
+                    "Answer the open dialog before running a ! command."
+                    if in_dialog
+                    else "A ! command can't run while the agent is working; "
+                    "it is kept in the input."
+                )
                 return
             # The exact command, like in the CLI: an escaped space may end it.
             typed = event.value.lstrip().rstrip("\r\n")

@@ -306,6 +306,25 @@ async def test_shell_command_is_kept_not_queued_as_prose_under_a_dialog(
 
 
 @pytest.mark.asyncio
+async def test_shell_command_typed_while_generating_stays_in_the_input(
+    app, monkeypatch
+):
+    """No dialog: `!git status` mid-turn used to be refused and the box emptied."""
+    ran: list[str] = []
+    monkeypatch.setattr(app, "_handle_command", lambda text, **_: ran.append(text))
+    async with app.run_test(size=(110, 30)) as pilot:
+        await pilot.pause()
+        app.generating = True
+        await pilot.press(*"!git status")
+        await pilot.press("enter")
+        await pilot.pause()
+        assert ran == []
+        assert app.prompt_queue == []
+        assert app.query_one("#input", ChatInput).text == "!git status"
+        app.generating = False
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("text", ["one more thing", "/undo", " "])
 async def test_enter_starts_nothing_under_the_url_dialog(app, monkeypatch, text):
     """That dialog opens before a turn, when a message would be sent at once."""
