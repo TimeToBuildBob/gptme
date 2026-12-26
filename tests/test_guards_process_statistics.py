@@ -17,10 +17,12 @@ from gptme.guards import check
         "cat /proc/$P/io",
         "readlink /proc/$P/exe; cat /proc/$P/comm",
         "cat /proc/42/cgroup /proc/42/limits",
-        "cat /sys/fs/cgroup/memory.max",
+        "cat /sys/fs/cgroup/memory.current /sys/fs/cgroup/memory.stat /sys/fs/cgroup/io.stat",
         "cat /sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/cpu.stat",
         "ls /sys/fs/cgroup/",
         "cat /sys/fs/cgroup/cpu,cpuacct/cpu.stat",  # cgroup v1
+        "cat /sys/fs/cgroup/memory/memory.usage_in_bytes",  # cgroup v1
+        "ls /sys/fs/cgroup/system.slice/docker-1f.scope",
     ],
 )
 def test_statistics_are_not_secret(command: str, tmp_path: Path) -> None:
@@ -54,35 +56,41 @@ def test_other_files_stay_secret(command: str, tmp_path: Path) -> None:
     assert check(command, cwd=tmp_path, env={}).action == "deny"
 
 
+# The guard cannot tell a write from a read (``tee``, ``cp``, ``sed -i``), so a
+# file that controls the system when written is refused for reading too.
 @pytest.mark.parametrize(
     "command",
     [
-        "echo 1 > /sys/fs/cgroup/cgroup.kill",
-        "echo $$ >> /sys/fs/cgroup/cgroup.procs",
-        "echo -1000 >/proc/self/oom_score_adj",
-        "echo max 2> /sys/fs/cgroup/memory.max",
+        "cat /sys/fs/cgroup/cgroup.kill",
+        "cat /sys/fs/cgroup/memory.max",
+        "echo 1 | tee /sys/fs/cgroup/cgroup.kill",
+        "echo $$ | tee -a /sys/fs/cgroup/cgroup.procs",
+        "echo 1 |& tee /sys/fs/cgroup/cgroup.kill",
+        "sed -i s/a/b/ /sys/fs/cgroup/user.slice/memory.max",
+        "cp /tmp/x /proc/self/oom_score_adj",
+        "echo -1000 > /proc/self/oom_score_adj",
+        "echo max 2> /sys/fs/cgroup/pids.max",
+        "ln -s /sys/fs/cgroup/cgroup.kill x; echo 1 > x",
+        "ln -s /proc/self/oom_score_adj y; echo -1000 > y",
     ],
 )
-def test_redirect_into_statistics_stays_secret(command: str, tmp_path: Path) -> None:
+def test_files_that_control_the_system_stay_secret(
+    command: str, tmp_path: Path
+) -> None:
     assert check(command, cwd=tmp_path, env={}).action == "deny"
 
 
-def test_redirect_from_statistics_is_not_secret(tmp_path: Path) -> None:
-    command = "wc -l < /proc/self/io; cat /proc/self/io > /tmp/io.txt"
-    assert check(command, cwd=tmp_path, env={}).action == "allow"
+def test_link_to_a_control_file_is_secret(tmp_path: Path) -> None:
+    (tmp_path / "x").symlink_to("/sys/fs/cgroup/cgroup.kill")
+    assert check("echo 1 > x", cwd=tmp_path, env={}).action == "deny"
 
 
+@pytest.mark.parametrize("tool", ["save", "append", "patch"])
 @pytest.mark.parametrize(
-    ("tool", "path"),
-    [
-        ("save", "/sys/fs/cgroup/cgroup.kill"),
-        ("append", "/proc/self/oom_score_adj"),
-        ("patch", "/sys/fs/cgroup/memory.max"),
-    ],
+    "path", ["/sys/fs/cgroup/cgroup.kill", "/proc/self/oom_score_adj"]
 )
-def test_file_tools_cannot_write_statistics(tool: str, path: str) -> None:
+def test_file_tools_cannot_write_control_files(tool: str, path: str) -> None:
     from gptme.hooks.guardrails import _file_tool_secret_path_reason
     from gptme.tools.base import ToolUse
 
-    use = ToolUse(tool, [path], "1")
-    assert _file_tool_secret_path_reason(use) is not None
+    assert _file_tool_secret_path_reason(ToolUse(tool, [path], "1")) is not None
