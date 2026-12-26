@@ -255,6 +255,49 @@ function getExchangeUrl(): string {
 const PAIR_TIMEOUT_MS = 15_000;
 
 /**
+ * Send a pairing code to `baseUrl` and return the key it makes for this device.
+ * The code is single-use; the key is what gets stored.
+ */
+export async function redeemPairingCode(
+  baseUrl: string,
+  code: string,
+  deviceName: string
+): Promise<string> {
+  baseUrl = trimTrailingSlash(baseUrl);
+  // A server that accepts the connection and never answers must not hold the sign-in screen.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), PAIR_TIMEOUT_MS);
+  try {
+    let response: Response;
+    try {
+      response = await fetch(`${baseUrl}/api/v2/auth/pair`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code, name: deviceName }),
+        signal: controller.signal,
+      });
+    } catch {
+      throw new Error(
+        controller.signal.aborted
+          ? `${baseUrl} did not answer the pairing request. Check the address and try again.`
+          : `Cannot reach ${baseUrl} to pair. Check that the server is running.`
+      );
+    }
+    if (!response.ok) {
+      const body = (await response.json().catch(() => ({}))) as { error?: string };
+      throw new Error(body.error || `Pairing failed (${response.status}).`);
+    }
+    try {
+      return ((await response.json()) as { key: string }).key;
+    } catch {
+      throw new Error(`${baseUrl} sent no key. Check the address and try again.`);
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
  * Trade a pairing code (`#pair=CODE`, from `gptme-server pair` or a QR code) for
  * a key that belongs to this device alone. The key outlives server restarts; the
  * code is single-use and worthless afterwards, so a link left in history is safe.
@@ -280,40 +323,12 @@ async function pairWithCode(code: string, hash?: string): Promise<ConnectionConf
   }
   baseUrl = trimTrailingSlash(baseUrl);
 
-  // A server that accepts the connection and never answers must not hold the sign-in screen.
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), PAIR_TIMEOUT_MS);
   let key: string;
   try {
-    let response: Response;
-    try {
-      response = await fetch(`${baseUrl}/api/v2/auth/pair`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code, name: 'This browser' }),
-        signal: controller.signal,
-      });
-    } catch {
-      throw new Error(
-        controller.signal.aborted
-          ? `${baseUrl} did not answer the pairing request. Check the address and try again.`
-          : `Cannot reach ${baseUrl} to pair. Check that the server is running.`
-      );
-    } finally {
-      // Used or not, the code does not stay in the address bar.
-      window.history.replaceState(null, '', window.location.pathname + window.location.search);
-    }
-    if (!response.ok) {
-      const body = (await response.json().catch(() => ({}))) as { error?: string };
-      throw new Error(body.error || `Pairing failed (${response.status}).`);
-    }
-    try {
-      ({ key } = (await response.json()) as { key: string });
-    } catch {
-      throw new Error(`${baseUrl} sent no key. Check the address and try again.`);
-    }
+    key = await redeemPairingCode(baseUrl, code, 'This browser');
   } finally {
-    clearTimeout(timer);
+    // Used or not, the code does not stay in the address bar.
+    window.history.replaceState(null, '', window.location.pathname + window.location.search);
   }
   const server = findOrCreateServerByUrl(baseUrl, { authToken: key, useAuthToken: true });
   connectServer(server.id);
