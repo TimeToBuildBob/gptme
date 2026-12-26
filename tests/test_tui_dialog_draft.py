@@ -285,10 +285,14 @@ async def test_enter_opens_no_second_dialog(app):
 
 
 @pytest.mark.asyncio
-async def test_shell_command_is_kept_not_queued_as_prose_under_a_dialog(app):
+@pytest.mark.parametrize("generating", [False, True])
+async def test_shell_command_is_kept_not_queued_as_prose_under_a_dialog(
+    app, generating
+):
     """A queued line is prose when sent: `!cat notes.md` would attach notes.md."""
     async with app.run_test(size=(110, 30)) as pilot:
         await pilot.pause()
+        app.generating = generating
         await pilot.press(*"!cat notes.md")
         dialog = UrlConfirmScreen(["https://example.com"])
         app.push_screen(dialog)
@@ -298,6 +302,7 @@ async def test_shell_command_is_kept_not_queued_as_prose_under_a_dialog(app):
         assert app.screen is dialog
         assert app.prompt_queue == []
         assert app.query_one("#input", ChatInput).text == "!cat notes.md"
+        app.generating = False
 
 
 @pytest.mark.asyncio

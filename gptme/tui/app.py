@@ -4744,10 +4744,10 @@ class GptmeApp(App):
             return
 
         if is_shell_shortcut(text):
-            if in_dialog and not self.generating:
-                # A queued line is prose when it is sent, so it would reach the
-                # model as a message (and attach the files it names) instead of
-                # running. Keep what was typed until the dialog is answered.
+            if in_dialog:
+                # A queued line is prose when it is sent (it would reach the
+                # model and attach the files it names), and commands can't run
+                # while a turn is going. Keep what was typed until it is answered.
                 chat_input.text = event.value
                 self._show_info("Answer the open dialog before running a ! command.")
                 return

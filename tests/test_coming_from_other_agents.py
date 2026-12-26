@@ -346,6 +346,28 @@ class TestBangShellShortcut:
         assert "Unknown command" not in out
 
 
+class TestBudgetOrder:
+    def test_a_cursor_rule_with_a_numeric_priority_does_not_break_ordering(
+        self, tmp_path: Path, monkeypatch
+    ):
+        from gptme.lessons.matcher import MatchResult
+        from gptme.lessons.selector import budget_order
+
+        rules = tmp_path / ".cursor" / "rules"
+        rules.mkdir(parents=True)
+        (rules / "py.mdc").write_text(
+            '---\ndescription: python style\nglobs: "*.py"\npriority: 1\n---\nbody\n',
+            encoding="utf-8",
+        )
+        monkeypatch.chdir(tmp_path)
+        lessons = [
+            lesson for lesson in LessonIndex().lessons if "python" in lesson.description
+        ]
+        assert lessons
+        matches = [MatchResult(lesson, 1.0, []) for lesson in lessons]
+        assert budget_order(matches, lambda lesson, guards: False) == matches
+
+
 class TestOtherAgentFilesSecurity:
     """Nothing a project brings along may run or connect without confirmation."""
 

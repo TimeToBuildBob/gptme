@@ -112,7 +112,7 @@ def is_protected_lesson(
     return (
         is_guard(lesson, configured_guards())
         or lesson.metadata.always_apply
-        or (lesson.metadata.priority or "").lower() == "critical"
+        or str(lesson.metadata.priority or "").lower() == "critical"
     )
 
 
@@ -132,7 +132,7 @@ def budget_order(
             return 0
         if lesson.metadata.always_apply:
             return 1
-        return 0 if (lesson.metadata.priority or "").lower() == "critical" else 2
+        return 0 if str(lesson.metadata.priority or "").lower() == "critical" else 2
 
     return sorted(matches, key=lambda match: rank(match.lesson))
 
