@@ -156,7 +156,9 @@ jest.mock('@/hooks/useFileAutocomplete', () => ({
 }));
 
 jest.mock('@/components/ModelPicker', () => ({
-  ModelPicker: () => null,
+  ModelPicker: ({ onSelect }: { onSelect: (id: string) => void }) => (
+    <div data-testid="pick-groq" onClick={() => onSelect('groq/llama')} />
+  ),
   ModelPickerField: () => null,
 }));
 
@@ -1363,6 +1365,27 @@ describe('Model selector (gptme#3440)', () => {
       rerender(composer(false, { onSend }));
       await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1));
       expect(onSend.mock.calls[0][0]).toBe('then the summary');
+    });
+
+    it('holds a queued message by the model it will run on, not the one the menu shows now', async () => {
+      mockConversation$.chatConfig.set({ chat: { model: 'openai/gpt-4o' } });
+      const onSend = jest.fn().mockResolvedValue(undefined);
+      act(() => mockConversation$.isGenerating.set(true));
+      const { rerender } = render(composer(false, { onSend }));
+      fireEvent.change(textbox(), { target: { value: 'then the summary' } });
+      fireEvent.keyDown(textbox(), { key: 'Enter' });
+      expect(screen.getByText('Queued: then the summary')).toBeInTheDocument();
+
+      // Credits run out, then the user picks a model on their own key.
+      rerender(composer(true, { onSend }));
+      fireEvent.click(screen.getByTestId('model-selector'));
+      fireEvent.click(await screen.findByTestId('pick-groq'));
+      act(() => mockConversation$.isGenerating.set(false));
+      expect(screen.getByText('Queued: then the summary')).toBeInTheDocument();
+      expect(onSend).not.toHaveBeenCalled();
+
+      rerender(composer(false, { onSend }));
+      await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1));
     });
 
     it('still stops the running turn', async () => {

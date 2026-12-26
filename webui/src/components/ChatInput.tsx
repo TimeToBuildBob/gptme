@@ -555,10 +555,9 @@ export const ChatInput: FC<Props> = ({
   const configuredModel = conversationModel || defaultModel || apiDefaultModel;
   // Leave a new chat's server default unknown until it resolves.
   // Without a provider the hardcoded fallback is a model that cannot answer.
-  const effectiveModel = hasExplicitModelSelection
-    ? selectedModel
-    : configuredModel ||
-      (conversationId && providerConfigured !== false ? fallbackModel : undefined);
+  const unpickedModel =
+    configuredModel || (conversationId && providerConfigured !== false ? fallbackModel : undefined);
+  const effectiveModel = hasExplicitModelSelection ? selectedModel : unpickedModel;
 
   const [effortDraft, setEffortDraft] = useComposerDraft(
     storageKey ? `${storageKey}-effort` : null,
@@ -839,8 +838,9 @@ export const ChatInput: FC<Props> = ({
   const hostBlockFor = (model: string | undefined) =>
     getSendBlockedReason?.(draftOwner?.baseUrl ?? '', model);
   const hostBlock = hostBlockFor(effectiveModel);
-  // A queued message goes to the model it was written for.
-  const queueBlocked = !!hostBlockFor(messageQueue[0]?.options.model ?? effectiveModel);
+  // A queued message goes to the model it was written for; one queued without a
+  // pick runs on the conversation's own model, whatever the menu shows now.
+  const queueBlocked = !!hostBlockFor(messageQueue[0]?.options.model ?? unpickedModel);
   // Text for a live voice call does not go through the refused server request.
   const shownBlock = voiceCallHere && attachedFiles.length === 0 ? undefined : hostBlock;
   // Saving an edit sends nothing; only its re-run waits.
