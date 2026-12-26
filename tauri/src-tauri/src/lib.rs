@@ -26,7 +26,9 @@ use tauri_plugin_updater::UpdaterExt;
 mod computer_permissions;
 mod downloads;
 mod lan_access;
-use lan_access::{disable_lan_access, enable_lan_access, get_lan_access_status, LanAccess};
+use lan_access::{
+    disable_lan_access, enable_lan_access, get_lan_access_status, refresh_lan_pairing, LanAccess,
+};
 
 const GPTME_SERVER_PORT: u16 = 5700;
 const SERVER_TOKEN_ENV: &str = "GPTME_SERVER_TOKEN";
@@ -293,6 +295,12 @@ const GPTME_API_MARKER: &str = "gptme v2 API";
 /// (headers and body, capped at 16 KiB).
 #[cfg(desktop)]
 async fn http_get_local(port: u16, path: &str) -> Option<(u16, String)> {
+    http_local(port, "GET", path, "").await
+}
+
+/// `method path` to a loopback server; `headers` is extra raw header lines.
+#[cfg(desktop)]
+async fn http_local(port: u16, method: &str, path: &str, headers: &str) -> Option<(u16, String)> {
     use std::time::Duration;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpStream;
@@ -301,8 +309,9 @@ async fn http_get_local(port: u16, path: &str) -> Option<(u16, String)> {
     let mut response = Vec::new();
     let request = async {
         let mut stream = TcpStream::connect(("127.0.0.1", port)).await.ok()?;
-        let request =
-            format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
+        let request = format!(
+            "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{headers}Connection: close\r\n\r\n"
+        );
         stream.write_all(request.as_bytes()).await.ok()?;
         stream.take(16 * 1024).read_to_end(&mut response).await.ok()
     };
@@ -965,6 +974,7 @@ pub fn run() {
             enable_lan_access,
             disable_lan_access,
             get_lan_access_status,
+            refresh_lan_pairing,
         ])
         .setup(|app| {
             log::info!("Starting gptme application");
@@ -1453,6 +1463,7 @@ mod tests {
                 enable_lan_access,
                 disable_lan_access,
                 get_lan_access_status,
+                refresh_lan_pairing,
             ])
             .build(tauri::test::mock_context(tauri::test::noop_assets()))
             .unwrap();

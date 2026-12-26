@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Copy, QrCode } from 'lucide-react';
+import { Copy, QrCode, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
@@ -12,6 +12,8 @@ interface LanStatus {
   port: number;
   url: string | null;
   qr_svg: string | null;
+  /** When the code in the QR stops working (unix seconds); null without a code. */
+  expires_at: number | null;
 }
 
 export function LanAccessPanel() {
@@ -55,6 +57,25 @@ export function LanAccessPanel() {
     }
   }, []);
 
+  const handleNewCode = useCallback(async () => {
+    setError(null);
+    try {
+      setStatus(await invokeTauri<LanStatus>('refresh_lan_pairing'));
+    } catch (e) {
+      setError(String(e));
+    }
+  }, []);
+
+  // A code works for five minutes and once: ask for a new one when it runs out,
+  // so the QR on screen always pairs.
+  const expiresAt = status?.enabled ? status.expires_at : null;
+  useEffect(() => {
+    if (!expiresAt) return;
+    const wait = Math.max(0, expiresAt * 1000 - Date.now());
+    const timer = setTimeout(() => void handleNewCode(), wait);
+    return () => clearTimeout(timer);
+  }, [expiresAt, handleNewCode]);
+
   const handleCopyUrl = useCallback(async () => {
     if (!status?.url) return;
     try {
@@ -70,8 +91,8 @@ export function LanAccessPanel() {
       <div>
         <h3 className="mb-1 text-lg font-medium">LAN Access</h3>
         <p className="mb-4 text-sm text-muted-foreground">
-          Share your gptme session with phones or tablets on the same Wi-Fi — scan the QR code to
-          connect instantly.
+          Connect a phone or tablet on the same Wi-Fi once: scan the QR code and it stays connected,
+          also after gptme is restarted, until you remove it (`gptme-server devices`).
         </p>
       </div>
 
@@ -106,9 +127,15 @@ export function LanAccessPanel() {
           </div>
 
           <p className="text-xs text-muted-foreground">
-            The QR code includes a session token — anyone who scans it gains access. Only use on
-            trusted Wi-Fi.
+            The code in the QR works once and for five minutes; a new one appears when it runs out.
+            Anyone who scans it before then connects a device, so only use it on trusted Wi-Fi.
           </p>
+
+          {!status.qr_svg && <p className="text-xs text-muted-foreground">No pairing code yet.</p>}
+          <Button variant="outline" size="sm" onClick={handleNewCode}>
+            <RefreshCw className="mr-2 h-4 w-4" />
+            New code
+          </Button>
 
           {status.qr_svg ? (
             <div className="flex justify-center rounded-lg border bg-white p-4">
