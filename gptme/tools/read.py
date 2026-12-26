@@ -30,7 +30,7 @@ from .pruner import plan_tool_output_prune
 instructions = """
 Read the content of one or more files, or list the contents of a directory.
 Paths can be relative or absolute.
-For files, output includes line numbers for easy reference.
+For files, each output line starts with its number and a tab; these are not part of the file.
 PDF, Word, Excel and PowerPoint files are read as their extracted text (by page, sheet or slide).
 For directories, output shows a flat listing of immediate files and subdirectories.
 

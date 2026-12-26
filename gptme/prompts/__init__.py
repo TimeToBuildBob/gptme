@@ -333,15 +333,17 @@ def _build_prompt_sections(
         core_sections.extend(_prompt_fragment_sections())
 
     dynamic_sections: list[tuple[str, list[Message]]] = []
+    if prompt in ("full", "short") and not (is_selective and not include_tools):
+        # Without the working directory a model makes up absolute paths.
+        dynamic_sections.append(
+            (
+                "prompt_systeminfo",
+                list(prompt_systeminfo(workspace, tool_format=tool_format)),
+            )
+        )
     if prompt == "full" and not (is_selective and not include_tools):
-        dynamic_sections.extend(
-            [
-                (
-                    "prompt_systeminfo",
-                    list(prompt_systeminfo(workspace, tool_format=tool_format)),
-                ),
-                ("prompt_timeinfo", list(prompt_timeinfo(tool_format=tool_format))),
-            ]
+        dynamic_sections.append(
+            ("prompt_timeinfo", list(prompt_timeinfo(tool_format=tool_format)))
         )
 
     cacheable_sections: list[tuple[str, list[Message]]] = []

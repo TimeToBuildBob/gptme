@@ -273,6 +273,19 @@ Do not suggest opening a browser or editor, instead do it using available tools.
 {"Use `<thinking>` tags to think before you answer." if use_thinking_tags else ""}
 """.strip()
 
+    checks = []
+    if has_patch:
+        checks.append("Read a file before you patch it.")
+    if has_patch or has_save:
+        checks.append(
+            "If an edit fails, read the file again before retrying. "
+            "After a change, run the code or its tests."
+        )
+    checks.append(
+        "To explain or fix an error, first run what fails and read the message."
+    )
+    compact_checks = " ".join(checks)
+
     compact_base_prompt = f"""
 You are {agent_blurb}. {
         ("Currently using model: " + model_meta.full) if model_meta else ""
@@ -280,7 +293,8 @@ You are {agent_blurb}. {
 You help users with programming tasks by reading code, running terminal commands, and editing files on the local machine.
 {"Think step by step in `<thinking>` tags." if use_thinking_tags else ""}
 Gather context before acting. {editing_inline}
-Use absolute paths when needed.
+Paths in a request start at the working directory. Create new files there unless the request names another folder; never guess an absolute path.
+{compact_checks}
 {placeholder_guidance}
 Do not suggest opening a browser or editor when available tools can do it.
 {tool_guidance}
