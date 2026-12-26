@@ -175,6 +175,22 @@ describe('a steer whose answer was lost', () => {
     expect(result.current.text).toBe('');
   });
 
+  it('still clears the first pane when a retry from another pane also loses its answer', async () => {
+    steerConversation.mockRejectedValue(lost);
+    const { result } = renderComposer();
+    await act(() => result.current.submitSteer('be brief', options, steer));
+    // A second caller sends the same text again and loses the answer too.
+    await expect(steer('be brief')).rejects.toThrow('Failed to fetch');
+    expect(ids()[1]).toBe(ids()[0]);
+    expect(result.current.text).toBe('be brief');
+    // The message arrives: the first pane is told, not only the retry.
+    await act(async () => arrive('be brief'));
+    expect(result.current.text).toBe('');
+    // Its retry identity is gone, so asking again is a new message.
+    await expect(steer('be brief')).rejects.toThrow();
+    expect(ids()[2]).not.toBe(ids()[0]);
+  });
+
   it('stops waiting for a message that never got to the server', async () => {
     jest.useFakeTimers();
     try {

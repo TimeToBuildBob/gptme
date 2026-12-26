@@ -50,7 +50,13 @@ export class SteerUnconfirmedError extends Error {
 }
 
 /** Steers whose answer was lost, by conversation and text: the same text sent again is that message. */
-const unconfirmedSteers = new Map<string, { id: string; forget: (delivered?: boolean) => void }>();
+type UnconfirmedSteer = {
+  id: string;
+  forget: (delivered?: boolean) => void;
+  /** Stop watching; the returned function settles this send and the ones it took over. */
+  handOver: () => () => void;
+};
+const unconfirmedSteers = new Map<string, UnconfirmedSteer>();
 const steerKey = (conversationId: string, text: string) => `${conversationId}\0${text}`;
 
 /** After this, a message with the same text is taken for a new one. */
@@ -61,22 +67,32 @@ function watchUnconfirmedSteer(
   text: string,
   id: string,
   arrived: () => boolean,
-  slotAtStart?: { forget: (delivered?: boolean) => void }
+  slotAtStart?: UnconfirmedSteer
 ): Promise<void> {
   const key = steerKey(conversationId, text);
   const current = unconfirmedSteers.get(key);
   // A request that fails late does not displace a retry that failed after it started.
   const yields = !!current && current !== slotAtStart;
-  if (!yields) current?.forget();
+  // A replaced send still has callers waiting to hear that the message arrived.
+  const inherited = yields ? undefined : current?.handOver();
   return new Promise((resolve) => {
     let dispose = () => {};
-    const entry = {
+    const settle = () => {
+      resolve();
+      inherited?.();
+    };
+    const entry: UnconfirmedSteer = {
       id,
+      handOver: () => {
+        clearTimeout(timer);
+        dispose();
+        return settle;
+      },
       // `delivered`: the server answered a retry, so the original send is settled too.
       forget: (delivered = false) => {
         clearTimeout(timer);
         dispose();
-        if (delivered) resolve();
+        if (delivered) settle();
         // A newer send of this text may hold the slot by now; leave it alone.
         if (unconfirmedSteers.get(key) === entry) {
           unconfirmedSteers.delete(key);
@@ -90,7 +106,7 @@ function watchUnconfirmedSteer(
       if (!arrived()) return;
       event.cancel = true; // It may have arrived before the request failed.
       forget();
-      resolve();
+      settle();
     });
   });
 }
