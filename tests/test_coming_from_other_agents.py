@@ -332,6 +332,19 @@ class TestBangShellShortcut:
         assert (msgs[0].metadata or {}).get("command_output") is True
         assert captured == [("shell", command, True)]
 
+    def test_bang_without_the_shell_tool_says_so(self, tmp_path: Path, capsys):
+        manager = MagicMock()
+        manager.log = []
+        manager.workspace = tmp_path
+        with patch(
+            "gptme.tools.ToolUse.is_runnable",
+            new_callable=lambda: property(lambda self: False),
+        ):
+            assert list(handle_cmd("!ls", manager, from_user=True)) == []
+        out = capsys.readouterr().out
+        assert "shell tool is not enabled" in out
+        assert "Unknown command" not in out
+
 
 class TestOtherAgentFilesSecurity:
     """Nothing a project brings along may run or connect without confirmation."""

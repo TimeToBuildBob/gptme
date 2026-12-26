@@ -433,7 +433,12 @@ def _run_cmd(
     else:
         manager.undo(1, quiet=True)
         msg = "Unknown command. Use /help to see available commands."
-        if name in _OTHER_AGENT_COMMANDS:
+        if name == "shell":
+            msg = (
+                "The shell tool is not enabled in this session, "
+                "so `!` and /shell are unavailable."
+            )
+        elif name in _OTHER_AGENT_COMMANDS:
             msg = f"Unknown command. {_OTHER_AGENT_COMMANDS[name]}"
         if is_output_json():
             _emit_json_command_output(msg)
