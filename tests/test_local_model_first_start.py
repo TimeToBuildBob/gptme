@@ -326,10 +326,10 @@ def ollama_server():
     ("status", "body", "expected"),
     [
         (200, b'{"capabilities": ["completion", "tools"]}', "tool"),
-        (200, b'{"capabilities": ["completion"]}', None),
-        (200, b"{}", None),
-        (200, b"not json", None),
-        (404, b'{"error": "model not found"}', None),
+        (200, b'{"capabilities": ["completion"]}', "markdown"),
+        (200, b"{}", "markdown"),
+        (200, b"not json", "markdown"),
+        (404, b'{"error": "model not found"}', "markdown"),
     ],
 )
 def test_saving_an_ollama_model_records_native_tool_calls(
@@ -348,6 +348,31 @@ def test_saving_an_ollama_model_records_native_tool_calls(
     ):
         save_discovered_provider(result, "m")
     assert save.call_args.args[0].tool_format == expected
+
+
+def test_switching_local_models_overrides_the_main_configs_tool_format(
+    ollama_server, isolate_user_config
+):
+    from gptme.config import get_config
+
+    port, answers = ollama_server
+    answers["with-tools"] = (200, b'{"capabilities": ["completion", "tools"]}')
+    answers["without-tools"] = (200, b'{"capabilities": ["completion"]}')
+    result = _ollama_result(("with-tools", "without-tools"))
+    result = replace(
+        result,
+        candidate=replace(result.candidate, base_url=f"http://127.0.0.1:{port}/v1"),
+    )
+
+    save_discovered_provider(result, "with-tools")
+    assert get_config().user.providers[0].tool_format == "tool"
+    save_discovered_provider(replace(result, configured_as="ollama"), "without-tools")
+
+    assert isolate_user_config.with_name("config.local.toml").exists()
+    provider = get_config().user.providers[0]
+    assert provider.default_model == "without-tools"
+    assert provider.tool_format == "markdown"
+    assert get_model("ollama/without-tools").default_tool_format == "markdown"
 
 
 def test_native_tool_calls_are_for_the_checked_model_only():

@@ -200,7 +200,8 @@ def save_discovered_provider(result: DiscoveryResult, model: str) -> str:
         api_key=existing.api_key if existing else None,
         api_key_env=existing.api_key_env if existing else None,
         default_model=model,
-        tool_format="tool" if _ollama_model_has_tools(result, model) else None,
+        # Explicit text format clears a native format inherited from config.toml.
+        tool_format="tool" if _ollama_model_has_tools(result, model) else "markdown",
     )
     save_provider_config(provider, local=existing is not None)
     return f"{name}/{model}"
