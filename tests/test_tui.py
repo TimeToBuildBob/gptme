@@ -489,6 +489,47 @@ def test_complete_input_paths(tmp_path, monkeypatch):
     assert complete_input("see lo") == []
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX shell quoting")
+@pytest.mark.parametrize(
+    ("name", "typed"),
+    [
+        ("hello world.txt", "!cat hel"),
+        ("hello world.txt", "!cat hello\\ wo"),
+        ("a`touch ran`.txt", "!cat a"),
+        ("a$(touch ran);b&'\".txt", "!cat a"),
+        ("~tilde", "!cat ~t"),
+        ("my dir/in side.txt", "!cat my\\ dir/in"),
+    ],
+)
+def test_completed_shell_shortcut_names_the_file(tmp_path, monkeypatch, name, typed):
+    """In a ! line a backtick-quoted name would run as a command."""
+    import subprocess
+
+    from gptme.tui.app import complete_input
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / name).parent.mkdir(exist_ok=True)
+    (tmp_path / name).write_text("content", encoding="utf-8")
+    [completed] = complete_input(typed)
+    result = subprocess.run(
+        ["bash", "-c", completed[1:]], capture_output=True, text=True, check=False
+    )
+    assert (result.returncode, result.stdout) == (0, "content")
+    assert not (tmp_path / "ran").exists()
+
+
+def test_completed_shell_shortcut_keeps_home_and_marks_directories(
+    tmp_path, monkeypatch
+):
+    from gptme.tui.app import complete_input
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    (tmp_path / "my dir").mkdir()
+    assert complete_input("!ls ~/my") == ["!ls ~/my\\ dir/"]
+    assert complete_input("!ls ") == []
+
+
 @pytest.mark.parametrize("legacy", [False, True])
 def test_complete_path_skips_nested_tick_filename(tmp_path, monkeypatch, legacy):
     """Nested ticks in a completed name must not attach a different file.

@@ -1740,6 +1740,39 @@ TUI_COMMANDS: dict[str, list[list[str]]] = {
 }
 
 
+def _complete_shell_path(text: str) -> list[str]:
+    """`complete_path` for a ``!command`` line. Not inside quotes."""
+    match = re.search(r"(?:\\.|[^\s\\])*$", text[1:])
+    word = match.group() if match else ""
+    if not word:
+        return []
+    dir_part, slash, prefix = re.sub(r"\\(.)", r"\1", word).rpartition("/")
+    dir_part += slash
+    home = word.startswith("~") and bool(slash)
+    try:
+        entries = list(
+            os.scandir((os.path.expanduser(dir_part) if home else dir_part) or ".")
+        )
+    except OSError:
+        return []
+    candidates = []
+    for e in entries:
+        if not e.name.startswith(prefix) or not e.name.isprintable():
+            continue
+        if e.name.startswith(".") and not prefix.startswith("."):
+            continue
+        try:
+            is_dir = e.is_dir()
+        except OSError:  # e.g. a symlink loop
+            continue
+        path = dir_part + e.name + ("/" if is_dir else "")
+        escaped = re.sub(r"([^\w@%+=:,./-])", r"\\\1", path)
+        if home:
+            escaped = escaped.removeprefix("\\")  # the shell expands a bare ~
+        candidates.append(text[: len(text) - len(word)] + escaped)
+    return sorted(candidates)
+
+
 def complete_path(text: str) -> list[str]:
     """Full-text candidates completing the last word as a filesystem path.
 
@@ -1752,7 +1785,12 @@ def complete_path(text: str) -> list[str]:
     Names containing backticks are skipped: wrapping them would close the
     quote early and expose an inner ``@path`` as a separate attachment.
     Type those names instead of completing them.
+
+    In a ``!command`` line the shell reads the names, and backticks would run
+    them, so there special characters get a backslash instead.
     """
+    if is_shell_shortcut(text):
+        return _complete_shell_path(text)
     quoted = text.count("`") % 2 == 1  # completing inside an open `...
     seg = text[text.rindex("`") + 1 :] if quoted else re.split(r"\s", text)[-1]
     if not seg:
@@ -2103,7 +2141,11 @@ class ChatInput(TextArea):
             before, after = self.text[:cursor], self.text[cursor:]
             # Complete inside a closed quoted reference without duplicating its
             # closing quote. Other input retains full-text completion behavior.
-            quoted = before.count("`") % 2 and after.startswith("`")
+            quoted = (
+                before.count("`") % 2
+                and after.startswith("`")
+                and not is_shell_shortcut(self.text)
+            )
             self._tab_suffix = after[1:] if quoted else ""
             if quoted:
                 candidates = complete_input(before)
