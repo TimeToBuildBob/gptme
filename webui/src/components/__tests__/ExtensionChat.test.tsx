@@ -1035,6 +1035,26 @@ describe('first use', () => {
     expect(screen.getByText(/Server offline/)).toBeInTheDocument();
   });
 
+  it('says so when the server stops under an answer it no longer follows', async () => {
+    render(<ExtensionChat />);
+    expect(await screen.findByText('● Connected')).toBeInTheDocument();
+    await send('hello');
+    await worker({ type: 'GENERATING' });
+    await worker({ type: 'TOKEN', token: 'Par' });
+    await act(async () => fromDisconnect());
+    await worker({ type: 'SNAPSHOT', pendingTools: [], runningTools: [], generating: true });
+    await act(async () => fromDisconnect());
+
+    answers.PING = { ok: false };
+    await act(async () => jest.advanceTimersByTimeAsync(6000));
+    expect(screen.getByText(/Server offline/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reconnect' })).toBeDisabled();
+
+    delete answers.PING;
+    await act(async () => jest.advanceTimersByTimeAsync(3000));
+    expect(screen.getByRole('button', { name: 'Reconnect' })).toBeEnabled();
+  });
+
   it('keeps trying when the server fails to start a conversation', async () => {
     answers.CREATE_CONV = { ok: false, error: 'Failed to fetch' };
     render(<ExtensionChat />);

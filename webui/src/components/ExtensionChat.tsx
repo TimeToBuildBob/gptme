@@ -495,6 +495,7 @@ export default function ExtensionChat() {
   const recoveringRef = useRef(false);
   // Mirrors `busy`, for callbacks that outlive a render.
   const busyRef = useRef(false);
+  const detachedRef = useRef(false);
   // Settings changed during a turn; connect again once it ends.
   const settingsChangedRef = useRef(false);
   // A reconnect is loading a newly saved server address. The open conversation
@@ -918,9 +919,10 @@ export default function ExtensionChat() {
     let misses = 0;
     let asking = false;
     const timer = setInterval(async () => {
-      // A turn has its own recovery, and `connect` its own retries.
+      // A turn has its own recovery until that gives up, and `connect` its own retries.
       if (asking) return;
-      if (document.hidden || (state.online ? busyRef.current : !serverLostRef.current)) {
+      const following = busyRef.current && !detachedRef.current;
+      if (document.hidden || (state.online ? following : !serverLostRef.current)) {
         misses = 0;
         return;
       }
@@ -1028,9 +1030,10 @@ export default function ExtensionChat() {
     state.runningTools.length > 0;
   useEffect(() => {
     busyRef.current = busy;
+    detachedRef.current = state.detached;
     runningToolsRef.current = state.runningTools;
     convIdRef.current = state.convId;
-  }, [busy, state.convId, state.runningTools]);
+  }, [busy, state.convId, state.detached, state.runningTools]);
   useEffect(() => {
     if (busy || !settingsChangedRef.current) return;
     settingsChangedRef.current = false;
@@ -1108,6 +1111,7 @@ export default function ExtensionChat() {
 
     pendingRef.current = true;
     busyRef.current = true;
+    detachedRef.current = false;
     // A reconnect still waiting for the server would replace this question with an
     // older log: this turn belongs to the conversation that is open now.
     connectRunRef.current += 1;
