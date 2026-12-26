@@ -130,9 +130,9 @@ def budget_order(
     def rank(lesson: Lesson) -> int:
         if is_guard(lesson, guards):
             return 0
-        if str(lesson.metadata.priority or "").lower() == "critical":
-            return 1
-        return 2 if lesson.metadata.always_apply else 3
+        if lesson.metadata.always_apply:
+            return 2
+        return 1 if str(lesson.metadata.priority or "").lower() == "critical" else 3
 
     return sorted(matches, key=lambda match: rank(match.lesson))
 
