@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { toast } from 'sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { saveBlob } from '@/utils/workspaceApi';
@@ -97,6 +97,25 @@ describe('MessageFiles', () => {
       authHeader = token;
       rerender(files());
       await waitFor(() => expect(screen.getByRole('img')).toHaveAttribute('src', 'blob:made'));
+    }
+  });
+
+  it('keeps an opened file readable until its tab is closed', async () => {
+    answer('application/pdf');
+    const tab = { opener: window, location: { href: '' }, close: jest.fn(), closed: false };
+    window.open = jest.fn(() => tab as unknown as Window);
+    jest.useFakeTimers();
+    try {
+      show('attachments/a.pdf');
+      fireEvent.click(screen.getByTitle('Open in new tab'));
+      await act(async () => jest.advanceTimersByTimeAsync(600_000));
+      expect(tab.location.href).toBe('blob:made');
+      expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+      tab.closed = true;
+      await act(async () => jest.advanceTimersByTimeAsync(5000));
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:made');
+    } finally {
+      jest.useRealTimers();
     }
   });
 

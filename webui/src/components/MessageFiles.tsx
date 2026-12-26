@@ -52,7 +52,12 @@ async function openInTab(file: AttachedFile) {
     }
     const url = URL.createObjectURL(new Blob([blob], { type }));
     tab.location.href = url;
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    // Reloading the tab, or saving from its PDF viewer, reads the URL again.
+    const timer = setInterval(() => {
+      if (!tab.closed) return;
+      clearInterval(timer);
+      URL.revokeObjectURL(url);
+    }, 5000);
   } catch (error) {
     tab?.close();
     throw error;
