@@ -1,4 +1,4 @@
-import { useCallback, useState, type FC, type MouseEvent } from 'react';
+import { useCallback, useState, type FC, type ReactNode } from 'react';
 import { Download, ExternalLink, FileText, FolderOpen } from 'lucide-react';
 import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
@@ -59,29 +59,58 @@ async function openInTab(file: AttachedFile) {
   }
 }
 
-/**
- * A plain link can't send an `Authorization` header, so on a server that needs
- * one the click fetches the file. Without one the browser follows the link.
- */
-function fetchOnClick(file: AttachedFile, action: (file: AttachedFile) => Promise<void>) {
-  return (e: MouseEvent) => {
-    e.stopPropagation();
-    if (!file.authHeader) return;
-    e.preventDefault();
-    action(file).catch((error) =>
-      toast.error(`Could not get ${file.name}`, {
-        description: error instanceof Error ? error.message : undefined,
-      })
-    );
-  };
+const download = async (file: AttachedFile) => saveBlob(await fetchFile(file), file.name);
+
+interface FileLinkProps {
+  file: AttachedFile;
+  /** What a click does when the browser can't follow the link itself. */
+  action: (file: AttachedFile) => Promise<void>;
+  className: string;
+  title?: string;
+  /** Attributes of the plain link. */
+  link: { download: string } | { target: '_blank'; rel: string };
+  children: ReactNode;
 }
 
-const download = async (file: AttachedFile) => saveBlob(await fetchFile(file), file.name);
+const NEW_TAB = { target: '_blank', rel: 'noopener noreferrer' } as const;
+
+/**
+ * A link can't send an `Authorization` header, so on a server that needs one
+ * this is a button that fetches the file: a link would still offer the browser's
+ * own "Save link as" and middle click, which the server refuses.
+ */
+const FileLink: FC<FileLinkProps> = ({ file, action, link, children, ...shared }) => {
+  if (!file.authHeader) {
+    return (
+      <a href={file.url} {...link} {...shared} onClick={(e) => e.stopPropagation()}>
+        {children}
+      </a>
+    );
+  }
+  return (
+    <button
+      type="button"
+      {...shared}
+      onClick={(e) => {
+        e.stopPropagation();
+        action(file).catch((error) =>
+          toast.error(`Could not get ${file.name}`, {
+            description: error instanceof Error ? error.message : undefined,
+          })
+        );
+      }}
+    >
+      {children}
+    </button>
+  );
+};
 
 const AttachedImage: FC<{ file: AttachedFile }> = ({ file }) => {
   const request = `${file.url}\n${file.authHeader ?? ''}`;
   // A failure belongs to one request: a refreshed token gets a fresh try.
   const [failedRequest, setFailedRequest] = useState<string>();
+  // Forget it once the request moves on, so the same token returning can try again.
+  if (failedRequest !== undefined && failedRequest !== request) setFailedRequest(undefined);
   const [open, setOpen] = useState(false);
   const fail = useCallback(() => setFailedRequest(request), [request]);
   const src = useImageSrc(file.url, file.authHeader, fail);
@@ -125,16 +154,15 @@ const AttachedImage: FC<{ file: AttachedFile }> = ({ file }) => {
           <div className="flex flex-col">
             <div className="flex items-center justify-between border-b px-4 py-2 pr-12">
               <DialogTitle className="truncate text-sm font-medium">{file.name}</DialogTitle>
-              <a
-                href={file.url}
-                target="_blank"
-                rel="noopener noreferrer"
+              <FileLink
+                file={file}
+                action={openInTab}
+                link={NEW_TAB}
                 className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
-                onClick={fetchOnClick(file, openInTab)}
               >
                 <ExternalLink className="h-3 w-3" />
                 Open original
-              </a>
+              </FileLink>
             </div>
             <div className="flex items-center justify-center bg-black/5 p-4 dark:bg-white/5">
               <img
@@ -203,15 +231,15 @@ export const MessageFiles: FC<Props> = ({ files, conversationId, serverId }) => 
                 <div className="inline-flex items-center gap-2 rounded-md border border-border bg-muted/50 px-3 py-1.5 text-sm transition-colors hover:bg-muted">
                   <FileText className="h-4 w-4 text-muted-foreground" />
                   <span className="max-w-[200px] truncate">{name}</span>
-                  <a
-                    href={file.url}
-                    download={name}
+                  <FileLink
+                    file={file}
+                    action={download}
+                    link={{ download: name }}
                     className={action}
-                    onClick={fetchOnClick(file, download)}
                     title="Download"
                   >
                     <Download className="h-3.5 w-3.5" />
-                  </a>
+                  </FileLink>
                   <button
                     className={action}
                     onClick={(e) => {
@@ -222,16 +250,15 @@ export const MessageFiles: FC<Props> = ({ files, conversationId, serverId }) => 
                   >
                     <FolderOpen className="h-3.5 w-3.5" />
                   </button>
-                  <a
-                    href={file.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
+                  <FileLink
+                    file={file}
+                    action={openInTab}
+                    link={NEW_TAB}
                     className={action}
-                    onClick={fetchOnClick(file, openInTab)}
                     title="Open in new tab"
                   >
                     <ExternalLink className="h-3.5 w-3.5" />
-                  </a>
+                  </FileLink>
                 </div>
               </TooltipTrigger>
               <TooltipContent side="top">

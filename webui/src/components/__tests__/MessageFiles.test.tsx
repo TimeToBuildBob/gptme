@@ -35,8 +35,9 @@ describe('MessageFiles', () => {
   it('downloads with the token of the server that owns the conversation', async () => {
     const blob = answer('text/csv');
     show('attachments/März 1.csv');
-    // `fireEvent` returns false when the browser's own, token-less request was stopped.
-    expect(fireEvent.click(screen.getByTitle('Download'))).toBe(false);
+    // No link: middle click and "Save link as" would ask without the token.
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTitle('Download'));
     await waitFor(() => expect(saveBlob).toHaveBeenCalledWith(blob, 'März 1.csv'));
     expect(getClient).toHaveBeenCalledWith('s2');
     expect(global.fetch).toHaveBeenCalledWith(
@@ -80,6 +81,23 @@ describe('MessageFiles', () => {
     global.fetch = jest.fn().mockResolvedValue({ ok: false, status: 401 });
     show('attachments/photo.png');
     expect(await screen.findByText(/Failed to load image/)).toBeInTheDocument();
+  });
+
+  it('tries a picture again when a token that failed comes back', async () => {
+    global.fetch = jest.fn().mockResolvedValue({ ok: false, status: 401 });
+    const files = () => (
+      <TooltipProvider>
+        <MessageFiles files={['attachments/photo.png']} conversationId="c" />
+      </TooltipProvider>
+    );
+    const { rerender } = render(files());
+    await screen.findByText(/Failed to load image/);
+    answer('image/png');
+    for (const token of ['Bearer other', 'Bearer t']) {
+      authHeader = token;
+      rerender(files());
+      await waitFor(() => expect(screen.getByRole('img')).toHaveAttribute('src', 'blob:made'));
+    }
   });
 
   // A blob URL has this page's origin: a page or an SVG would run its script here.
