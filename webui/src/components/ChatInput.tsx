@@ -838,6 +838,8 @@ export const ChatInput: FC<Props> = ({
   const hostBlockFor = (model: string | undefined) =>
     getSendBlockedReason?.(draftOwner?.baseUrl ?? '', model);
   const hostBlock = hostBlockFor(effectiveModel);
+  // A steer joins the running turn, whatever the model menu shows now.
+  const steerBlocked = !!hostBlockFor(unpickedModel);
   // A queued message goes to the model it was written for; one queued without a
   // pick runs on the conversation's own model, whatever the menu shows now.
   const queueBlocked = !!hostBlockFor(messageQueue[0]?.options.model ?? unpickedModel);
@@ -1104,6 +1106,7 @@ export const ChatInput: FC<Props> = ({
       if (
         delivery === 'steer' &&
         canSteer &&
+        !steerBlocked &&
         message.trim() &&
         !message.trimStart().startsWith('/') &&
         attachedFiles.length === 0

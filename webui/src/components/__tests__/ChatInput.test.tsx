@@ -1388,6 +1388,19 @@ describe('Model selector (gptme#3440)', () => {
       await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1));
     });
 
+    it('queues instead of steering a running turn that the host would refuse', async () => {
+      mockConversation$.chatConfig.set({ chat: { model: 'openai/gpt-4o' } });
+      act(() => mockConversation$.isGenerating.set(true));
+      const onSteer = jest.fn().mockResolvedValue(true);
+      render(composer(true, { onSend: jest.fn(), onSteer }));
+      fireEvent.click(screen.getByTestId('model-selector'));
+      fireEvent.click(await screen.findByTestId('pick-groq'));
+      fireEvent.change(textbox(), { target: { value: 'on my own key' } });
+      fireEvent.keyDown(textbox(), { key: 'Enter' });
+      expect(await screen.findByText('Queued: on my own key')).toBeInTheDocument();
+      expect(onSteer).not.toHaveBeenCalled();
+    });
+
     it('still stops the running turn', async () => {
       const onInterrupt = jest.fn().mockResolvedValue(undefined);
       act(() => mockConversation$.isGenerating.set(true));
