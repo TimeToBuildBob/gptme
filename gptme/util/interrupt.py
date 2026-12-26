@@ -21,6 +21,10 @@ class UserInterrupt(KeyboardInterrupt):
     """The user's Ctrl+C or Stop, unlike one that code in a cell raises itself."""
 
 
+# Tracebacks print the class name, and the model reads "KeyboardInterrupt" there.
+UserInterrupt.__name__ = UserInterrupt.__qualname__ = "KeyboardInterrupt"
+
+
 # Use ContextVar for thread/session isolation
 # In server/multi-session scenarios, each session has its own interrupt state
 _interruptible_var: ContextVar[bool] = ContextVar("interruptible", default=False)
