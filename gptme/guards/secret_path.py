@@ -145,7 +145,7 @@ _SECRET_ABS_PREFIXES: tuple[str, ...] = (
 # Nothing here can control the system when written, because the guard cannot tell
 # a write (``tee``, ``cp``, ``sed -i``, ``ln -s`` then ``>``) from a read. So
 # ``oom_score_adj`` is out, and in a control group only files that are read-only
-# or directories are let through (see :data:`_CGROUP_CONTROL_FILE`).
+# or directories are let through (see :data:`_CGROUP_NAME`).
 _STATISTICS_FILE = re.compile(
     r"/proc/(?:cpuinfo|diskstats|filesystems|loadavg|meminfo|swaps|uptime|version"
     r"|vmstat|pressure/(?:cpu|io|memory))"
@@ -154,13 +154,14 @@ _STATISTICS_FILE = re.compile(
     r"|/sys/fs/cgroup(?:/(?!\.\.?(?:/|\Z))[\w.@:,\\-]+)*/?",
     re.ASCII,
 )
-# A file of a control group is named ``<controller>.<name>``. These are refused,
-# the read-only ones excepted: ``cgroup.kill``, ``cgroup.procs``, ``memory.max``
-# and ``pids.max`` kill, move or limit processes when written. A group's own name
-# (``user@1000.service``, ``session-1.scope``) never starts like this.
-_CGROUP_CONTROL_FILE = re.compile(
-    r"(?:cgroup|cpu|cpuacct|cpuset|devices|freezer|hugetlb|io|blkio|memory|misc"
-    r"|net_cls|net_prio|perf_event|pids|rdma)\.[^/]*|notify_on_release|release_agent|tasks",
+# A control group's files are named ``<controller>.<name>`` and new controllers
+# keep arriving (``dmem.max``), so a name is let through only if it is a group:
+# no dot (``docker``, ``cpu,cpuacct``) or a systemd unit (``user@1000.service``,
+# ``session-1.scope``, ``system.slice``). Read-only files are the exception.
+# ``cgroup.kill``, ``cgroup.procs`` and ``memory.max`` kill, move or limit
+# processes when written, and the guard cannot tell a write from a read.
+_CGROUP_NAME = re.compile(
+    r"[^.]*|.*\.(?:slice|scope|service|socket|mount|swap|target|path|timer|automount|device)",
     re.ASCII,
 )
 _CGROUP_READ_ONLY_FILE = re.compile(
@@ -182,10 +183,7 @@ def _is_statistics_file(expanded: str) -> bool:
     if not expanded.startswith("/sys/fs/cgroup"):
         return True
     name = expanded.rstrip("/").rpartition("/")[2]
-    return bool(
-        _CGROUP_READ_ONLY_FILE.fullmatch(name)
-        or not _CGROUP_CONTROL_FILE.fullmatch(name)
-    )
+    return bool(_CGROUP_READ_ONLY_FILE.fullmatch(name) or _CGROUP_NAME.fullmatch(name))
 
 
 # File extension patterns that typically contain secrets.
