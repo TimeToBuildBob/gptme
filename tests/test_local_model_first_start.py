@@ -96,7 +96,7 @@ def test_choose_first_run_auth_without_local_unchanged():
 
 def test_setup_local_provider_single_model_persists_without_extra_prompt():
     saved_providers: list[ProviderConfig] = []
-    saved_values: list[tuple[str, str]] = []
+    saved_models: list[str] = []
     cfg = Config(user=UserConfig())
 
     with (
@@ -106,8 +106,8 @@ def test_setup_local_provider_single_model_persists_without_extra_prompt():
             side_effect=lambda p, local=False: saved_providers.append(p),
         ),
         patch(
-            "gptme.cli.setup.set_config_value",
-            side_effect=lambda k, v, **kw: saved_values.append((k, v)),
+            "gptme.cli.setup.save_default_model",
+            side_effect=saved_models.append,
         ),
         patch("gptme.cli.setup.console.print"),
     ):
@@ -121,19 +121,19 @@ def test_setup_local_provider_single_model_persists_without_extra_prompt():
     assert saved_providers[0].name == "ollama"
     assert saved_providers[0].base_url == "http://127.0.0.1:11434/v1"
     assert saved_providers[0].default_model == "qwen3.5:4b"
-    assert ("models.default", "ollama/qwen3.5:4b") in saved_values
+    assert saved_models == ["ollama/qwen3.5:4b"]
 
 
 def test_setup_local_provider_multiple_models_prompts():
-    saved_values: list[tuple[str, str]] = []
+    saved_models: list[str] = []
     cfg = Config(user=UserConfig())
 
     with (
         patch("gptme.config.get_config", return_value=cfg),
         patch("gptme.config.save_provider_config"),
         patch(
-            "gptme.cli.setup.set_config_value",
-            side_effect=lambda k, v, **kw: saved_values.append((k, v)),
+            "gptme.cli.setup.save_default_model",
+            side_effect=saved_models.append,
         ),
         patch("gptme.cli.setup.Prompt.ask", return_value="2"),
         patch("gptme.cli.setup.console.print"),
@@ -144,7 +144,7 @@ def test_setup_local_provider_multiple_models_prompts():
 
     assert selected == "ollama"
     assert key == ""
-    assert ("models.default", "ollama/llama3.1:8b") in saved_values
+    assert saved_models == ["ollama/llama3.1:8b"]
 
 
 def test_ask_for_api_key_dispatches_to_local_provider():
@@ -606,12 +606,12 @@ def test_setup_stops_on_a_window_that_is_too_small(answers, saved, returned):
         ),
         patch("gptme.cli.setup.Prompt.ask", side_effect=answers),
         patch("gptme.cli.setup.save_discovered_provider", return_value="ollama/m"),
-        patch("gptme.cli.setup.set_config_value") as set_value,
+        patch("gptme.cli.setup.save_default_model") as save_model,
         patch("gptme.cli.setup.console.print") as printed,
     ):
         assert _setup_local_provider(_ollama_result(("m",))) == returned
 
-    assert set_value.called is saved
+    assert save_model.called is saved
     assert any(problem in str(c.args[0]) for c in printed.call_args_list)
 
 
