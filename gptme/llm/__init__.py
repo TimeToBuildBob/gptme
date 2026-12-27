@@ -1674,17 +1674,21 @@ def _waiting_status_message(model: str, msgs: list[Message]) -> str:
 
 def _is_local_model_provider(provider: str) -> bool:
     """Return True when provider points at a loopback/local server."""
-    if provider == "local":
-        return True
-    if not provider or not is_custom_provider(provider):
-        return False
     from urllib.parse import urlparse
 
-    for custom in get_config().user.providers:
-        if custom.name == provider and custom.base_url:
-            host = (urlparse(custom.base_url).hostname or "").lower()
-            return host in {"127.0.0.1", "localhost", "::1", "0.0.0.0"}
-    return False
+    config = get_config()
+    base_url: str | None = None
+    if provider == "local":
+        # Any OpenAI-compatible server, which may well run on another machine.
+        base_url = config.get_env("OPENAI_API_BASE") or config.get_env(
+            "OPENAI_BASE_URL"
+        )
+    elif provider and is_custom_provider(provider):
+        base_url = next(
+            (c.base_url for c in config.user.providers if c.name == provider), None
+        )
+    host = (urlparse(base_url or "").hostname or "").lower()
+    return host in {"127.0.0.1", "localhost", "::1", "0.0.0.0"}
 
 
 def get_model_from_api_key(api_key: str) -> tuple[str, Provider, str] | None:

@@ -243,16 +243,21 @@ def test_is_context_length_error_recognizes_ollama_400():
     assert is_context_length_error(err) is True
 
 
-def test_waiting_status_message_for_local_first_turn():
+def test_waiting_status_message_for_local_first_turn(monkeypatch):
     user_only = [Message("system", "sys"), Message("user", "hi")]
     with_reply = [*user_only, Message("assistant", "hello"), Message("user", "next")]
 
+    monkeypatch.delenv("OPENAI_API_BASE", raising=False)
+    monkeypatch.setenv("OPENAI_BASE_URL", "http://127.0.0.1:11434/v1")
     assert (
         _waiting_status_message("local/qwen3.5:4b", user_only)
         == "The model is reading gptme's instructions, this happens once..."
     )
     assert _waiting_status_message("local/qwen3.5:4b", with_reply) == "Thinking..."
     assert _waiting_status_message("openai/gpt-4o", user_only) == "Thinking..."
+    # The same provider also reaches a server on another machine.
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://gpu.example/v1")
+    assert _waiting_status_message("local/qwen3.5:4b", user_only) == "Thinking..."
 
 
 def test_first_start_does_not_ask_which_conversation_to_load(tmp_path, monkeypatch):
