@@ -9,6 +9,7 @@ pytest.importorskip(
 )
 
 from gptme.config import get_config, reload_config
+from gptme.llm import local_discovery
 from gptme.llm.local_discovery import DiscoveryResult, LocalProviderCandidate
 
 URL = "/api/v2/user/local-models"
@@ -26,6 +27,18 @@ def _result(name: str, *models: str, status="up") -> DiscoveryResult:
         reason="",
         models=models,
     )
+
+
+@pytest.fixture(autouse=True)
+def _no_real_ollama(monkeypatch):
+    """Fail a test that would talk to an Ollama on its real port, 11434."""
+    real = local_discovery.HTTPConnection
+
+    def guard(host, port=None, *args, **kwargs):
+        assert port != 11434, "this test must not call the real Ollama port"
+        return real(host, port, *args, **kwargs)
+
+    monkeypatch.setattr(local_discovery, "HTTPConnection", guard)
 
 
 @pytest.fixture
@@ -53,7 +66,9 @@ def test_lists_only_running_servers_with_models(client, running):
 
 
 def test_saves_provider_and_default_model(client, running):
-    response = client.post(URL, json={"provider": "ollama", "model": "qwen3.5:4b"})
+    # no Ollama is asked what the model supports: this must not use port 11434
+    with patch("gptme.llm.local_discovery._ollama_model_has_tools", return_value=False):
+        response = client.post(URL, json={"provider": "ollama", "model": "qwen3.5:4b"})
 
     assert response.status_code == 200, response.get_json()
     assert response.get_json() == {

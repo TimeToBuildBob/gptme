@@ -26,6 +26,7 @@ from gptme.llm import (
     guess_provider_from_config,
     is_context_length_error,
     list_available_providers,
+    local_discovery,
     mark_llm_reply_origin,
 )
 from gptme.llm.local_discovery import (
@@ -43,6 +44,31 @@ from gptme.message import Message
 def no_window_check():
     """Setup asks the local server for its window; tests must not reach a real one."""
     with patch("gptme.cli.setup.context_window_problem", return_value=None):
+        yield
+
+
+@pytest.fixture(autouse=True)
+def _no_real_ollama(monkeypatch):
+    """Fail a test that would talk to an Ollama on its real port, 11434.
+
+    A running Ollama would change what these tests save, and a firewalled port
+    would stall them for the full timeout. Tests that save a model patch
+    ``_ollama_model_has_tools`` (see ``_without_tool_probe``) or point the
+    result at a fake server on another port.
+    """
+    real = local_discovery.HTTPConnection
+
+    def guard(host, port=None, *args, **kwargs):
+        assert port != 11434, "this test must not call the real Ollama port"
+        return real(host, port, *args, **kwargs)
+
+    monkeypatch.setattr(local_discovery, "HTTPConnection", guard)
+
+
+@pytest.fixture
+def _without_tool_probe():
+    """Say Ollama does not list tool calls, without asking it."""
+    with patch("gptme.llm.local_discovery._ollama_model_has_tools", return_value=False):
         yield
 
 
@@ -94,6 +120,7 @@ def test_choose_first_run_auth_without_local_unchanged():
     )
 
 
+@pytest.mark.usefixtures("_without_tool_probe")
 def test_setup_local_provider_single_model_persists_without_extra_prompt():
     saved_providers: list[ProviderConfig] = []
     saved_models: list[str] = []
@@ -124,6 +151,7 @@ def test_setup_local_provider_single_model_persists_without_extra_prompt():
     assert saved_models == ["ollama/qwen3.5:4b"]
 
 
+@pytest.mark.usefixtures("_without_tool_probe")
 def test_setup_local_provider_multiple_models_prompts():
     saved_models: list[str] = []
     cfg = Config(user=UserConfig())
@@ -288,6 +316,7 @@ def test_first_start_does_not_ask_which_conversation_to_load(tmp_path, monkeypat
         ),
     ],
 )
+@pytest.mark.usefixtures("_without_tool_probe")
 def test_saving_a_local_server_keeps_a_key_only_for_the_same_address(
     base_url, saved_as, saved_url, key, monkeypatch
 ):
