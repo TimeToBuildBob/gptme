@@ -28,6 +28,7 @@ from ..config.user import get_user_config_paths
 from ..llm import get_model_from_api_key, list_available_providers
 from ..llm.local_discovery import (
     DiscoveryResult,
+    context_window_problem,
     running_local_servers,
     save_discovered_provider,
 )
@@ -716,8 +717,11 @@ def _setup_custom_provider(
 
 def _setup_local_provider(
     result: DiscoveryResult,
-) -> tuple[str, str]:  # pragma: no cover
-    """Configure a discovered local OpenAI-compatible provider and persist it."""
+) -> tuple[str, str] | None:  # pragma: no cover
+    """Configure a discovered local OpenAI-compatible provider and persist it.
+
+    Returns ``None`` when the user would rather connect another way.
+    """
     models = result.models
     if len(models) == 1:
         chosen_model = models[0]
@@ -731,6 +735,22 @@ def _setup_local_provider(
         choices = [str(i) for i in range(1, len(models) + 1)]
         picked = Prompt.ask("Model", choices=choices, default="1")
         chosen_model = models[int(picked) - 1]
+
+    while True:
+        with console.status(f"Loading {chosen_model}..."):
+            problem = context_window_problem(result, chosen_model)
+        if problem is None:
+            break
+        console.print(f"[yellow]{problem}[/yellow]")
+        action = Prompt.ask(
+            "Try again once fixed, connect another way, or use it anyway?",
+            choices=["again", "other", "anyway"],
+            default="again",
+        )
+        if action == "other":
+            return None
+        if action == "anyway":
+            break
 
     full_model = save_discovered_provider(result, chosen_model)
     set_config_value("models.default", full_model)
@@ -921,10 +941,14 @@ def ask_for_api_key(require_default_model: bool = False):  # pragma: no cover
     )
 
     local_up = running_local_servers(get_config().user.providers)
-    choice = _choose_first_run_auth(local_up)
-    choice_idx = int(choice)
-    if choice_idx <= len(local_up):
-        return _setup_local_provider(local_up[choice_idx - 1])
+    while True:
+        choice = _choose_first_run_auth(local_up)
+        choice_idx = int(choice)
+        if choice_idx > len(local_up):
+            break
+        local_done = _setup_local_provider(local_up[choice_idx - 1])
+        if local_done is not None:
+            return local_done
 
     cloud_choice = str(choice_idx - len(local_up))
     if cloud_choice == "1":

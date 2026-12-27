@@ -238,6 +238,101 @@ def _ollama_model_has_tools(result: DiscoveryResult, model: str) -> bool:
         conn.close()
 
 
+# gptme's instructions and tools take about 11,000 tokens.
+MIN_CONTEXT_TOKENS = 12_000
+# Loading a model into memory for the first time can take this long.
+LOAD_TIMEOUT_S = 120
+
+
+def _local_json(
+    base_url: str,
+    method: str,
+    path: str,
+    body: dict[str, object] | None = None,
+    timeout: float = 5,
+) -> object | None:
+    """Call a native API next to ``base_url``; ``None`` on any failure."""
+    parsed = urlparse(base_url)
+    if not _is_loopback_host(parsed.hostname or ""):
+        return None
+    conn = HTTPConnection(parsed.hostname or "", parsed.port or 80, timeout=timeout)
+    try:
+        conn.request(
+            method,
+            path,
+            body=json.dumps(body) if body is not None else None,
+            headers={"Content-Type": "application/json", "User-Agent": USER_AGENT},
+        )
+        resp = conn.getresponse()
+        data = resp.read(4 * 1024 * 1024)
+        return json.loads(data) if resp.status == 200 else None
+    except (OSError, HTTPException, ValueError) as e:
+        logger.info("Could not ask %s%s: %s", base_url, path, e)
+        return None
+    finally:
+        conn.close()
+
+
+def local_context_window(result: DiscoveryResult, model: str) -> int | None:
+    """The context window (tokens) ``model`` really gets, or ``None`` if unknown.
+
+    Ollama gives most computers 4,096 tokens whatever the model supports, and
+    only a loaded model has a window, so this loads it with a one-token request.
+    LM Studio reports the window of a loaded model.
+    """
+    base_url = result.candidate.base_url
+    if result.candidate.name == "ollama":
+        _local_json(
+            base_url,
+            "POST",
+            "/api/generate",
+            {
+                "model": model,
+                "prompt": "hi",
+                "stream": False,
+                "options": {"num_predict": 1},
+            },
+            timeout=LOAD_TIMEOUT_S,
+        )
+        loaded = _local_json(base_url, "GET", "/api/ps")
+        entries = loaded.get("models") if isinstance(loaded, dict) else None
+        key = "context_length"
+    elif result.candidate.name == "lmstudio":
+        listed = _local_json(base_url, "GET", "/api/v0/models")
+        entries = listed.get("data") if isinstance(listed, dict) else None
+        key = "loaded_context_length"
+    else:
+        return None
+    for entry in entries if isinstance(entries, list) else []:
+        if not isinstance(entry, dict):
+            continue
+        if model in (entry.get("model"), entry.get("name"), entry.get("id")):
+            window = entry.get(key)
+            return window if isinstance(window, int) and window > 0 else None
+    return None
+
+
+def context_window_problem(result: DiscoveryResult, model: str) -> str | None:
+    """Say why ``model`` can't hold gptme's instructions, or ``None`` if it can.
+
+    ``None`` also when the window can't be told.
+    """
+    window = local_context_window(result, model)
+    if window is None or window >= MIN_CONTEXT_TOKENS:
+        return None
+    if result.candidate.name == "ollama":
+        fix = (
+            "Restart Ollama with a larger window: OLLAMA_CONTEXT_LENGTH=32768 "
+            "ollama serve (in the Ollama app, set the context length in its settings)."
+        )
+    else:
+        fix = "Reload the model in LM Studio with a context length of 16384 or more."
+    return (
+        f"{result.candidate.display_name} gives {model} a window of {window:,} "
+        f"tokens, and gptme's instructions need about 11,000. {fix}"
+    )
+
+
 def _probe_one(
     candidate: LocalProviderCandidate,
     timeout: float,

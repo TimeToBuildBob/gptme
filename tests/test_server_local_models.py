@@ -35,8 +35,11 @@ def running():
         _result("empty", "text-embedding-bge-m3"),
         _result("lmstudio", "x", status="down"),
     ]
-    with patch(
-        "gptme.llm.local_discovery.discover_local_providers", return_value=found
+    with (
+        patch("gptme.llm.local_discovery.discover_local_providers", return_value=found),
+        patch(
+            "gptme.server.local_models_api.context_window_problem", return_value=None
+        ),
     ):
         yield
 
@@ -82,3 +85,26 @@ def test_refuses_what_is_not_running(client, running, body, status):
     with patch("gptme.server.local_models_api.save_discovered_provider") as save:
         assert client.post(URL, json=body).status_code == status
     save.assert_not_called()
+
+
+def test_refuses_a_window_too_small_unless_the_user_insists(client, running):
+    body = {"provider": "ollama", "model": "qwen3.5:4b"}
+    problem = "Ollama gives qwen3.5:4b a window of 4,096 tokens"
+    with (
+        patch(
+            "gptme.server.local_models_api.context_window_problem",
+            return_value=problem,
+        ),
+        patch(
+            "gptme.server.local_models_api.save_discovered_provider",
+            return_value="ollama/qwen3.5:4b",
+        ) as save,
+    ):
+        response = client.post(URL, json=body)
+        assert response.status_code == 422
+        assert response.get_json() == {"error": problem, "code": "context_too_small"}
+        save.assert_not_called()
+
+        insisted = client.post(URL, json={**body, "allow_small_context": True})
+        assert insisted.status_code == 200, insisted.get_json()
+        save.assert_called_once()

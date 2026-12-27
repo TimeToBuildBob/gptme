@@ -81,3 +81,30 @@ it('ignores a save that ends after the server was switched', async () => {
   expect(await screen.findByRole('button', { name: 'Use this model' })).toBeEnabled();
   expect(onReady).not.toHaveBeenCalled();
 });
+
+it('says the window is too small and lets the user insist', async () => {
+  mockFetch.mockResolvedValueOnce(reply({ servers: [ollama] }));
+  const { onReady } = show();
+  await screen.findByLabelText('Model');
+  mockFetch.mockResolvedValueOnce(
+    reply(
+      { error: 'Ollama gives qwen3.5:9b a window of 4,096 tokens', code: 'context_too_small' },
+      422
+    )
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Use this model' }));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(/window of 4,096 tokens/);
+  expect(onReady).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled();
+
+  mockFetch.mockResolvedValueOnce(reply({ status: 'ok', restart_required: false }));
+  fireEvent.click(screen.getByRole('button', { name: 'Use it anyway' }));
+
+  await waitFor(() => expect(onReady).toHaveBeenCalledTimes(1));
+  expect(JSON.parse(mockFetch.mock.calls[2][1].body)).toEqual({
+    provider: 'ollama',
+    model: 'qwen3.5:9b',
+    allow_small_context: true,
+  });
+});

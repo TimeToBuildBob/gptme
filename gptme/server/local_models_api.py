@@ -7,7 +7,11 @@ from flask import request
 from pydantic import BaseModel, Field
 
 from ..config import get_config
-from ..llm.local_discovery import running_local_servers, save_discovered_provider
+from ..llm.local_discovery import (
+    context_window_problem,
+    running_local_servers,
+    save_discovered_provider,
+)
 from .api_v2 import _persist_default_model
 from .auth import require_auth
 from .openapi_docs import ErrorResponse, UserDefaultModelSaveResponse, api_doc
@@ -36,6 +40,9 @@ class LocalModelSaveRequest(BaseModel):
 
     provider: str = Field(..., description="Provider name from the list")
     model: str = Field(..., description="One of its models")
+    allow_small_context: bool = Field(
+        False, description="Save it although its context window is too small"
+    )
 
 
 @local_models_api.route("/api/v2/user/local-models", methods=["GET"])
@@ -75,6 +82,7 @@ def api_local_models():
         200: UserDefaultModelSaveResponse,
         400: ErrorResponse,
         404: ErrorResponse,
+        422: ErrorResponse,
     },
     tags=["user"],
 )
@@ -92,6 +100,15 @@ def api_use_local_model():
     server = next((s for s in servers if s.candidate.name == name), None)
     if server is None or model not in server.models:
         return flask.jsonify({"error": f"{model} is not running here any more"}), 404
+
+    # Loads the model, which can take a while.
+    problem = (
+        None
+        if body.get("allow_small_context") is True
+        else context_window_problem(server, model)
+    )
+    if problem:
+        return flask.jsonify({"error": problem, "code": "context_too_small"}), 422
 
     full_model = save_discovered_provider(server, model)
     restart_required = _persist_default_model(full_model)

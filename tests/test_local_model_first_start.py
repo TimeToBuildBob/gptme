@@ -31,6 +31,7 @@ from gptme.llm import (
 from gptme.llm.local_discovery import (
     DiscoveryResult,
     LocalProviderCandidate,
+    context_window_problem,
     discover_local_providers,
     save_discovered_provider,
 )
@@ -471,3 +472,148 @@ def test_window_advice_names_the_setting_of_ollama():
     with patch("gptme.tools.autocompact.recovery._is_own_server", return_value=True):
         advice = overflow_advice(_still_too_long(error, "local/qwen3.5:4b"))
     assert advice and "OLLAMA_CONTEXT_LENGTH=32768" in advice
+
+
+@pytest.fixture
+def native_server():
+    """A server with the native APIs of Ollama and LM Studio; yields (port, GET answers, requests)."""
+    answers: dict[str, object] = {}
+    requests: list[tuple[str, str, dict]] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def _answer(self, body: dict | None = None):
+            requests.append((self.command, self.path, body or {}))
+            if self.path not in answers:
+                self.send_response(404)
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(json.dumps(answers[self.path]).encode())
+
+        def do_GET(self):
+            self._answer()
+
+        def do_POST(self):
+            size = int(self.headers["Content-Length"])
+            self._answer(json.loads(self.rfile.read(size)))
+
+        def log_message(self, format, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield server.server_port, answers, requests
+    server.shutdown()
+    server.server_close()
+
+
+def _local_result(name: str, port: int, model: str) -> DiscoveryResult:
+    result = _ollama_result((model,))
+    return replace(
+        result,
+        candidate=replace(
+            result.candidate,
+            name=name,
+            display_name="Ollama" if name == "ollama" else "LM Studio",
+            base_url=f"http://127.0.0.1:{port}/v1",
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    ("window", "problem"),
+    [(4096, "4,096"), (8192, "8,192"), (32768, None)],
+)
+def test_ollama_window_is_read_from_the_loaded_model(native_server, window, problem):
+    port, answers, requests = native_server
+    answers["/api/generate"] = {"done": True}
+    answers["/api/ps"] = {"models": [{"model": "m", "context_length": window}]}
+
+    found = context_window_problem(_local_result("ollama", port, "m"), "m")
+
+    assert (found is None) if problem is None else (problem in found)
+    if problem:
+        assert "OLLAMA_CONTEXT_LENGTH=32768" in found
+    # The one-token request loads the model so /api/ps has a window to show.
+    method, path, body = requests[0]
+    assert (method, path, body["model"], body["options"]) == (
+        "POST",
+        "/api/generate",
+        "m",
+        {"num_predict": 1},
+    )
+
+
+def test_lmstudio_window_is_read_from_the_loaded_model(native_server):
+    port, answers, _ = native_server
+    answers["/api/v0/models"] = {
+        "data": [
+            {"id": "other", "loaded_context_length": 32768},
+            {"id": "m", "loaded_context_length": 4096},
+        ]
+    }
+    found = context_window_problem(_local_result("lmstudio", port, "m"), "m")
+    assert found and "4,096" in found and "LM Studio" in found
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {"models": []},
+        {"models": [{"model": "other", "context_length": 2048}]},
+        {"models": [{"model": "m"}]},
+        {"models": "nonsense"},
+    ],
+)
+def test_unknown_window_does_not_block_setup(native_server, answer):
+    port, answers, _ = native_server
+    answers["/api/ps"] = answer
+    assert context_window_problem(_local_result("ollama", port, "m"), "m") is None
+
+
+def test_unreachable_server_does_not_block_setup():
+    assert context_window_problem(_local_result("ollama", 1, "m"), "m") is None
+
+
+@pytest.mark.parametrize(
+    ("answers", "saved", "returned"),
+    [
+        (["again"], True, ("ollama", "")),
+        (["anyway"], True, ("ollama", "")),
+        (["other"], False, None),
+    ],
+)
+def test_setup_stops_on_a_window_that_is_too_small(answers, saved, returned):
+    problem = "Ollama gives m a window of 4,096 tokens"
+    # "again" is answered by a fixed window the second time round.
+    problems = iter([problem, None])
+    with (
+        patch(
+            "gptme.cli.setup.context_window_problem",
+            side_effect=lambda *a: next(problems) if answers == ["again"] else problem,
+        ),
+        patch("gptme.cli.setup.Prompt.ask", side_effect=answers),
+        patch("gptme.cli.setup.save_discovered_provider", return_value="ollama/m"),
+        patch("gptme.cli.setup.set_config_value") as set_value,
+        patch("gptme.cli.setup.console.print") as printed,
+    ):
+        assert _setup_local_provider(_ollama_result(("m",))) == returned
+
+    assert set_value.called is saved
+    assert any(problem in str(c.args[0]) for c in printed.call_args_list)
+
+
+def test_going_another_way_returns_to_the_connection_menu():
+    with (
+        patch("gptme.cli.setup.get_config", return_value=Config(user=UserConfig())),
+        patch("gptme.cli.setup.running_local_servers", return_value=[_ollama_result()]),
+        patch("gptme.cli.setup._choose_first_run_auth", side_effect=["1", "2"]) as menu,
+        patch("gptme.cli.setup._setup_local_provider", return_value=None),
+        patch(
+            "gptme.cli.setup._setup_openai_subscription", return_value=("openai", "")
+        ),
+        patch("gptme.cli.setup.console.print"),
+    ):
+        assert ask_for_api_key() == ("openai", "")
+    assert menu.call_count == 2
