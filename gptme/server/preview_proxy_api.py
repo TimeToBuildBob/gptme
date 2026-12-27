@@ -879,7 +879,7 @@ def preview_ticket(port: int) -> flask.typing.ResponseReturnValue:
     """Issue a ticket for one preview port."""
     if err := _check_port(port):
         return _json_error(err, 400)
-    ticket = preview_tickets.issue(port)
+    ticket = preview_tickets.issue(port, flask.g.get("device_id"))
     response = flask.jsonify(
         {
             "ticket": ticket,
@@ -922,8 +922,11 @@ def preview_proxy_with_ticket(
         response.headers["Allow"] = "GET, HEAD"
         return response
     with ExitStack() as in_use:
-        if not in_use.enter_context(preview_tickets.use(ticket, port)):
+        entry = in_use.enter_context(preview_tickets.use(ticket, port))
+        if entry is None:
             return _json_error("invalid or expired preview ticket", 401)
+        # An open tunnel or stream ends too when this device is removed.
+        flask.g.device_id = entry.device_id
         if err := _check_port(port):
             return _json_error(err, 400)
         if _is_websocket_upgrade(flask.request):

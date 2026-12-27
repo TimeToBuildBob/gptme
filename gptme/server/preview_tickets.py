@@ -7,6 +7,7 @@ ticket and puts it in the path of the page; relative URLs then carry it.
 
 A ticket opens one port of the preview proxy and nothing else. It can be used many
 times, because a page loads many files and may reconnect, and cannot ask for a new one.
+A ticket that a paired device asked for ends when that device is removed.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from ..util.url_redaction import PREVIEW_TICKET_PREFIX
+from .devices import get_device
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -37,6 +39,7 @@ class _Ticket:
     created: float
     last_used: float
     in_use: int = 0
+    device_id: str | None = None  # the paired device that asked for it
 
     def expired(self, now: float) -> bool:
         if now - self.created >= TICKET_MAX_SECONDS:
@@ -49,8 +52,8 @@ class PreviewTickets:
         self._lock = threading.Lock()
         self._tickets: dict[str, _Ticket] = {}
 
-    def issue(self, port: int) -> str:
-        """Return a new ticket for *port*."""
+    def issue(self, port: int, device_id: str | None = None) -> str:
+        """Return a new ticket for *port*, bound to the device that asked, if any."""
         ticket = PREVIEW_TICKET_PREFIX + secrets.token_urlsafe(24)
         now = time.monotonic()
         with self._lock:
@@ -59,14 +62,18 @@ class PreviewTickets:
             unused = [k for k, t in self._tickets.items() if not t.in_use]
             if len(self._tickets) >= MAX_TICKETS and unused:
                 del self._tickets[min(unused, key=lambda k: self._tickets[k].last_used)]
-            self._tickets[ticket] = _Ticket(port, created=now, last_used=now)
+            self._tickets[ticket] = _Ticket(
+                port, created=now, last_used=now, device_id=device_id
+            )
         return ticket
 
     @contextmanager
-    def use(self, ticket: str, port: int) -> Iterator[bool]:
-        """Yield whether *ticket* opens *port*; it does not idle out meanwhile."""
+    def use(self, ticket: str, port: int) -> Iterator[_Ticket | None]:
+        """Yield the ticket if it opens *port*; it does not idle out meanwhile."""
+        entry = self._tickets.get(ticket)
+        if entry and entry.device_id and get_device(entry.device_id) is None:
+            entry = None  # the device was removed
         with self._lock:
-            entry = self._tickets.get(ticket)
             now = time.monotonic()
             if entry is not None and (entry.port != port or entry.expired(now)):
                 entry = None
@@ -74,7 +81,7 @@ class PreviewTickets:
                 entry.in_use += 1
                 entry.last_used = now
         try:
-            yield entry is not None
+            yield entry
         finally:
             if entry is not None:
                 with self._lock:

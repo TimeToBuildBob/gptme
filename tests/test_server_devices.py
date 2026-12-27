@@ -545,3 +545,37 @@ def test_a_device_still_authenticates_when_last_seen_cannot_be_written(
 
     monkeypatch.setattr(devices, "_acquire", refused)
     devices.touch_device(device_id)  # does not raise
+
+
+def test_preview_ticket_ends_when_its_device_is_removed(client, monkeypatch):
+    import flask
+
+    from gptme.server import preview_proxy_api as proxy
+
+    seen = []
+
+    def upstream(port, subpath):
+        seen.append(flask.g.get("device_id"))
+        return flask.Response("page")
+
+    monkeypatch.setattr(proxy, "_http_stream_proxy", upstream)
+    client.application.register_blueprint(proxy.preview_proxy_api)
+    device = _pair(client)[1].get_json()
+    other = _pair(client, "Tablet")[1].get_json()
+
+    def ticket_path(key):
+        response = client.post(
+            "/api/v2/preview/6080/ticket", headers={"Authorization": f"Bearer {key}"}
+        )
+        return response.get_json()["path"]
+
+    phone, tablet = ticket_path(device["key"]), ticket_path(other["key"])
+    server = ticket_path("the-server-token")
+    assert client.get(phone).status_code == 200
+
+    devices.remove_device(device["device_id"])
+    assert client.get(phone).status_code == 401
+    assert client.get(tablet).status_code == 200
+    assert client.get(server).status_code == 200
+    # The proxy sees the device, so an open connection ends with it too.
+    assert seen == [device["device_id"], other["device_id"], None]

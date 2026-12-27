@@ -1164,7 +1164,7 @@ def test_ticket_ends_when_unused_or_old(tickets):
 
     def works(ticket: str) -> bool:
         with tickets.use(ticket, 6080) as valid:
-            return valid
+            return valid is not None
 
     idle = tickets.issue(6080)
     tickets.clock.now += TICKET_IDLE_SECONDS - 1
@@ -1192,7 +1192,7 @@ def test_longest_unused_ticket_makes_room(tickets, monkeypatch):
 
     def works(ticket: str) -> bool:
         with tickets.use(ticket, 6080) as valid:
-            return valid
+            return valid is not None
 
     held = tickets.issue(6080)
     with tickets.use(held, 6080):  # the oldest, but its page is connected
