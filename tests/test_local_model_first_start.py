@@ -39,6 +39,13 @@ from gptme.llm.models import ModelMeta, get_model
 from gptme.message import Message
 
 
+@pytest.fixture(autouse=True)
+def no_window_check():
+    """Setup asks the local server for its window; tests must not reach a real one."""
+    with patch("gptme.cli.setup.context_window_problem", return_value=None):
+        yield
+
+
 def _ollama_result(models: tuple[str, ...] = ("qwen3.5:4b",)) -> DiscoveryResult:
     return DiscoveryResult(
         candidate=LocalProviderCandidate(
@@ -104,7 +111,9 @@ def test_setup_local_provider_single_model_persists_without_extra_prompt():
         ),
         patch("gptme.cli.setup.console.print"),
     ):
-        selected, key = _setup_local_provider(_ollama_result(("qwen3.5:4b",)))
+        done = _setup_local_provider(_ollama_result(("qwen3.5:4b",)))
+        assert done is not None
+        selected, key = done
 
     assert selected == "ollama"
     assert key == ""
@@ -129,9 +138,9 @@ def test_setup_local_provider_multiple_models_prompts():
         patch("gptme.cli.setup.Prompt.ask", return_value="2"),
         patch("gptme.cli.setup.console.print"),
     ):
-        selected, key = _setup_local_provider(
-            _ollama_result(("qwen3.5:4b", "llama3.1:8b"))
-        )
+        done = _setup_local_provider(_ollama_result(("qwen3.5:4b", "llama3.1:8b")))
+    assert done is not None
+    selected, key = done
 
     assert selected == "ollama"
     assert key == ""
@@ -532,8 +541,10 @@ def test_ollama_window_is_read_from_the_loaded_model(native_server, window, prob
 
     found = context_window_problem(_local_result("ollama", port, "m"), "m")
 
-    assert (found is None) if problem is None else (problem in found)
-    if problem:
+    if problem is None:
+        assert found is None
+    else:
+        assert found and problem in found
         assert "OLLAMA_CONTEXT_LENGTH=32768" in found
     # The one-token request loads the model so /api/ps has a window to show.
     method, path, body = requests[0]
