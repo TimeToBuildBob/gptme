@@ -25,7 +25,7 @@
     | <strong>gptme redesigned</strong> (refreshed against merged master <code>e54b7f5238</code> on 2026-12-21)
     | <strong>ChatGPT desktop in Codex mode</strong>.
     Window size for desktop shots: 1280×860 chromium; mobile home: 390×844 chromium.
-    Codex cells stay empty until a cleared or sanitized full-window reference exists;
+    Codex cells are absent: no cleared or sanitized reference was available;
     the only Codex image used is the already-redacted minimap crop from
     <a href="https://github.com/gptme/gptme/issues/6425">gptme/gptme#6425</a>.
   </p>
@@ -50,7 +50,7 @@
           <img src="shots/after-typography-light.png" alt="After: unified master with title bar, minimap, 13px chrome, 15px body, quiet tool rows" />
           <div class="caption">Merged master (<code>e54b7f5238</code>): single top bar with title (#6459), turn minimap (#6428), 13px chrome / 15px body (#6530), quiet collapsed tool rows (#6466).</div>
         </td>
-        <td><div class="pending">Pending cleared full-window Codex reference.</div></td>
+        <td><div class="pending">Absent (dropped 2026-12-29: no cleared Codex reference).</div></td>
       </tr>
       <tr>
         <td>Shell, long chat (dark)</td>
@@ -61,7 +61,7 @@
           <img src="shots/after-typography-dark.png" alt="After: dark unified master" />
           <div class="caption">Merged master (<code>e54b7f5238</code>) in dark mode. Heading contrast kept; no boxed border-b.</div>
         </td>
-        <td><div class="pending">Pending cleared full-window Codex reference.</div></td>
+        <td><div class="pending">Absent (dropped 2026-12-29: no cleared Codex reference).</div></td>
       </tr>
       <tr>
         <td>Account footer</td>
@@ -71,7 +71,7 @@
           <img src="shots/after-account-expanded.png" alt="Account row expanded" />
           <div class="caption">Merged #6467 + gptme-cloud#1713 + gptme-cloud#1734 (hosted embedded context).</div>
         </td>
-        <td><div class="pending">Pending cleared Codex account-footer crop.</div></td>
+        <td><div class="pending">Absent (dropped 2026-12-29: no cleared Codex reference).</div></td>
       </tr>
       <tr>
         <td>Open title menu</td>
@@ -80,7 +80,7 @@
           <img src="shots/after-title-menu.png" alt="Conversation title menu open" />
           <div class="caption">Merged #6459 on master (<code>e54b7f5238</code>). Menu opens directly below the title in the single top bar.</div>
         </td>
-        <td><div class="pending">Pending cleared Codex title-menu crop.</div></td>
+        <td><div class="pending">Absent (dropped 2026-12-29: no cleared Codex reference).</div></td>
       </tr>
       <tr>
         <td>Turn minimap</td>
@@ -109,7 +109,7 @@
           <img src="shots/after-tool-rows-expanded.png" alt="Quiet tool row with viewed-image thumbnail" />
           <div class="caption">Merged #6461 (tables, refreshed on <code>e54b7f5238</code>) and merged #6466 (quiet tool rows + viewed-image thumbnails).</div>
         </td>
-        <td><div class="pending">Pending cleared Codex table/tool-row crop.</div></td>
+        <td><div class="pending">Absent (dropped 2026-12-29: no cleared Codex reference).</div></td>
       </tr>
       <tr>
         <td>Summary + sources</td>
@@ -119,7 +119,7 @@
           <img src="shots/after-sources.png" alt="Sources grouped by provider" />
           <div class="caption">Merged #6445 (summary) + merged #6450 (provider-grouped sources), refreshed on <code>e54b7f5238</code>.</div>
         </td>
-        <td><div class="pending">Pending cleared Codex summary crop.</div></td>
+        <td><div class="pending">Absent (dropped 2026-12-29: no cleared Codex reference).</div></td>
       </tr>
       <tr>
         <td>Subagent list / detail</td>
@@ -128,7 +128,7 @@
           <img src="shots/after-subagents.png" alt="Subagent viewer" />
           <div class="caption">Merged #6448 on master (<code>e54b7f5238</code>). Run status, duration, and result underneath.</div>
         </td>
-        <td><div class="pending">Pending cleared Codex subagent crop.</div></td>
+        <td><div class="pending">Absent (dropped 2026-12-29: no cleared Codex reference).</div></td>
       </tr>
       <tr>
         <td>Tab launcher</td>
@@ -137,7 +137,7 @@
           <img src="shots/after-tab-launcher.png" alt="Tab launcher + menu open over the right workspace" />
           <div class="caption">Merged #6447 on master (<code>e54b7f5238</code>). + menu with file/URL search and panel shortcuts.</div>
         </td>
-        <td><div class="pending">Pending cleared Codex tab-launcher crop.</div></td>
+        <td><div class="pending">Absent (dropped 2026-12-29: no cleared Codex reference).</div></td>
       </tr>
       <tr>
         <td>Mobile home</td>
@@ -149,16 +149,15 @@
           <img src="shots/after-mobile-home.png" alt="After: mobile home" />
           <div class="caption">Merged master (<code>e54b7f5238</code>, 390×844).</div>
         </td>
-        <td><div class="pending">Pending cleared Codex mobile reference.</div></td>
+        <td><div class="pending">Absent (dropped 2026-12-29: no cleared Codex reference).</div></td>
       </tr>
     </tbody>
   </table>
 
-  <h2>Remaining gaps / gates</h2>
+  <h2>Known gaps</h2>
   <ul class="gaps">
-    <li>Codex column is incomplete on purpose. No private ChatGPT conversations were captured. Only the issue's redacted minimap crop is used.</li>
-    <li>No matched macOS Tauri native-window shot yet (web layout only; requires macOS + decision on draft PR gptme/gptme#6465).</li>
-    <li>Chained end-to-end demo spec + scroll-reset fix is open in gptme/gptme#6687 (in review).</li>
+    <li>Codex column dropped on 2026-12-29. No private ChatGPT conversations were captured, so only the issue's redacted minimap crop is used.</li>
+    <li>macOS Tauri native-window shot dropped on 2026-12-29: it needs a Mac. The 76px traffic-light inset from gptme/gptme#6465 has only been checked with a mocked macOS, never in a real window.</li>
   </ul>
 </body>
 </html>
