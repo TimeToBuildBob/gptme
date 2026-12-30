@@ -1195,6 +1195,15 @@ def _open_regular(path: str) -> BinaryIO:
     return os.fdopen(fd, "rb")
 
 
+def _has_wide_bom(path: str) -> bool:
+    """UTF-16 byte order mark, read raw: decoded text can hide it behind replacement chars."""
+    try:
+        with _open_regular(path) as stream:
+            return stream.read(2) in (b"\xff\xfe", b"\xfe\xff")
+    except OSError:
+        return False
+
+
 def _read_start(path: str) -> str:
     with io.TextIOWrapper(
         _open_regular(path), encoding="utf-8", errors="replace", newline=""
@@ -1310,8 +1319,9 @@ def _matches_values(grep: _Grep, path: str) -> bool:
         text = _read_start(path)
     except OSError:
         return False
-    if "\0" in text[:4]:
+    if "\0" in text[:4] or _has_wide_bom(path):
         # UTF-16, as PowerShell writes it, or UTF-32. rg reads that, this check doesn't.
+        # With a mark and two wide first characters no byte is zero, so look at the mark.
         return True
     lines = text.split("\0") if "z" in grep.flags else text.split("\n")
     if lines[0].startswith("\ufeff"):

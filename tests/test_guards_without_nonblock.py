@@ -53,6 +53,20 @@ def test_guard_does_not_trust_what_it_cannot_read(tmp_path, monkeypatch, encodin
         assert not is_allowlisted(command, cwd=tmp_path)
 
 
+@pytest.mark.parametrize("encoding", ["utf-16", "utf-16-le", "utf-16-be"])
+def test_guard_does_not_trust_a_wide_file_that_starts_with_wide_characters(
+    tmp_path, monkeypatch, encoding
+):
+    # No zero byte in the first bytes, so only the byte order mark gives it away.
+    monkeypatch.chdir(tmp_path)
+    data = "中文=1\nAPI_KEY=made-up\n".encode(encoding)
+    if encoding != "utf-16":
+        data = {"utf-16-le": b"\xff\xfe", "utf-16-be": b"\xfe\xff"}[encoding] + data
+    (tmp_path / ".env").write_bytes(data)
+    assert _find_secret_path_in_cmd("rg --hidden made .", tmp_path)
+    assert not is_allowlisted("rg --hidden made .", cwd=tmp_path)
+
+
 @pytest.mark.parametrize(
     "command",
     [
