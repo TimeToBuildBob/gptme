@@ -1716,7 +1716,8 @@ def _add_provider_to_doc(
     provider_table = tomlkit.table()
     provider_table.add("name", provider.name)
     provider_table.add("base_url", provider.base_url)
-    for key in ("api_key", "api_key_env", "default_model", "tool_format"):
+    keys = ("api_key", "api_key_env", "default_model", "tool_format")
+    for key in (*keys, "model_tool_formats"):
         if value := getattr(provider, key):
             provider_table.add(key, value)
 

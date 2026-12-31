@@ -186,7 +186,9 @@ def save_discovered_provider(result: DiscoveryResult, model: str) -> str:
     """Save a found server as ``[[providers]]`` entry and return ``name/model``.
 
     The caller makes the model the default. An entry for the same address is
-    updated and keeps its address and key, in the owner-only config.local.toml.
+    updated and keeps its address, key, provider-wide ``tool_format`` and the
+    formats of other models, in the owner-only config.local.toml. The selected
+    model's native tool support is recorded in ``model_tool_formats``.
     An entry of the same name for another address is left alone: its key must not
     go to this server.
     """
@@ -198,18 +200,20 @@ def save_discovered_provider(result: DiscoveryResult, model: str) -> str:
     name = existing.name if existing else result.candidate.name
     while not existing and name in providers:
         name = f"{name}-local"
-    if existing and existing.tool_format == "xml":
-        tool_format = "xml"  # never set here, so it is the user's own choice
-    else:
-        # Explicit text format clears a native format inherited from config.toml.
-        tool_format = "tool" if _ollama_model_has_tools(result, model) else "markdown"
     provider = ProviderConfig(
         name=name,
         base_url=existing.base_url if existing else result.candidate.base_url,
         api_key=existing.api_key if existing else None,
         api_key_env=existing.api_key_env if existing else None,
         default_model=model,
-        tool_format=tool_format,
+        # A provider-wide format is the user's own choice and stays. What Ollama
+        # says about this model is recorded for this model only, so a model picked
+        # later is not given this one's format.
+        tool_format=existing.tool_format if existing else None,
+        model_tool_formats={
+            **(existing.model_tool_formats if existing else {}),
+            model: "tool" if _ollama_model_has_tools(result, model) else "markdown",
+        },
     )
     save_provider_config(provider, local=existing is not None)
     return f"{name}/{model}"
