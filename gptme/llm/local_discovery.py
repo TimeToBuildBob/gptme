@@ -203,19 +203,14 @@ def save_discovered_provider(result: DiscoveryResult, model: str) -> str:
     provider = ProviderConfig(
         name=name,
         base_url=existing.base_url if existing else result.candidate.base_url,
-        api_key=existing.api_key if existing else None,
-        api_key_env=existing.api_key_env if existing else None,
         default_model=model,
-        # A provider-wide format is the user's own choice and stays. What Ollama
-        # says about this model is recorded for this model only, so a model picked
-        # later is not given this one's format.
-        tool_format=existing.tool_format if existing else None,
+        # Save only this model's result. Copying the merged provider into the
+        # local file would freeze main-config overrides in the higher layer.
         model_tool_formats={
-            **(existing.model_tool_formats if existing else {}),
             model: "tool" if _ollama_model_has_tools(result, model) else "markdown",
         },
     )
-    save_provider_config(provider, local=existing is not None)
+    save_provider_config(provider, local=existing is not None, merge=True)
     return f"{name}/{model}"
 
 

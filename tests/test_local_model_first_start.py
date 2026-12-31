@@ -103,7 +103,7 @@ def test_setup_local_provider_single_model_persists_without_extra_prompt():
         patch("gptme.config.get_config", return_value=cfg),
         patch(
             "gptme.config.save_provider_config",
-            side_effect=lambda p, local=False: saved_providers.append(p),
+            side_effect=lambda p, local=False, merge=False: saved_providers.append(p),
         ),
         patch(
             "gptme.cli.setup.save_default_model",
@@ -296,19 +296,19 @@ def test_saving_a_local_server_keeps_a_key_only_for_the_same_address(
         ProviderConfig(name="ollama", base_url=base_url, api_key="secret"),
         ProviderConfig(name="ollama-local", base_url="https://b.example/v1"),
     ]
-    cfg = Config(user=UserConfig(providers=others))
+    from gptme.config import get_config, save_provider_config
+
+    for provider in others:
+        save_provider_config(provider)
+    cfg = get_config()
     (result,) = discover_local_providers(
         candidates=[_ollama_result().candidate],
         configured=cfg.user.providers,
         fetch=lambda url, timeout: (200, b'{"data": [{"id": "m"}]}'),
     )
-    with (
-        patch("gptme.config.get_config", return_value=cfg),
-        patch("gptme.config.save_provider_config") as save,
-    ):
-        assert save_discovered_provider(result, "m") == f"{saved_as}/m"
+    assert save_discovered_provider(result, "m") == f"{saved_as}/m"
 
-    saved = save.call_args.args[0]
+    saved = next(p for p in get_config().user.providers if p.name == saved_as)
     assert (saved.name, saved.api_key) == (saved_as, key)
     assert saved.base_url == saved_url
 
@@ -319,6 +319,14 @@ def ollama_server():
     answers: dict[str, tuple[int, bytes]] = {}
 
     class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            assert self.path == "/v1/models"
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(
+                json.dumps({"data": [{"id": m} for m in answers]}).encode()
+            )
+
         def do_POST(self):
             size = int(self.headers["Content-Length"])
             model = json.loads(self.rfile.read(size))["model"]
@@ -748,3 +756,103 @@ def test_going_another_way_returns_to_the_connection_menu():
     ):
         assert ask_for_api_key() == ("openai", "")
     assert menu.call_count == 2
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("override", [None, "xml"])
+def test_setup_model_listing_agrees_with_resolution(
+    ollama_server, isolate_user_config, override
+):
+    from gptme.config import reload_config
+    from gptme.llm.llm_openai import get_available_models
+    from gptme.llm.models.types import CustomProvider
+
+    result = _ollama_with(
+        ollama_server, **{"with-tools": True, "without-tools": False, "unseen": False}
+    )
+    save_discovered_provider(result, "with-tools")
+    save_discovered_provider(replace(result, configured_as="ollama"), "without-tools")
+    if override:
+        doc = tomlkit.parse(isolate_user_config.read_text())
+        doc["providers"][0]["tool_format"] = override
+        isolate_user_config.write_text(tomlkit.dumps(doc))
+        reload_config()
+    get_available_models.cache_clear()
+    listed = get_available_models(CustomProvider("ollama"))
+    assert {m.model for m in listed} == {"with-tools", "without-tools", "unseen"}
+    for meta in listed:
+        assert (
+            meta.default_tool_format
+            == get_model(f"ollama/{meta.model}").default_tool_format
+        )
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("existing_local", [False, True])
+def test_setup_does_not_freeze_main_config_formats(
+    ollama_server, isolate_user_config, existing_local
+):
+    from gptme.config import get_config, reload_config
+
+    result = _ollama_with(ollama_server, **{"chosen": True, "second": False})
+    main = {
+        "name": "ollama",
+        "base_url": result.candidate.base_url,
+        "tool_format": "xml",
+        "model_tool_formats": {"main-model": "xml", "chosen": "xml"},
+    }
+    isolate_user_config.write_text(tomlkit.dumps({"providers": [main]}))
+    local_path = isolate_user_config.with_name("config.local.toml")
+    if existing_local:
+        local_path.write_text(
+            tomlkit.dumps(
+                {
+                    "providers": [
+                        {
+                            "name": "ollama",
+                            "api_key": "local-key",
+                            "tool_format": "markdown",
+                            "model_tool_formats": {
+                                "local-model": "markdown",
+                                "chosen": "markdown",
+                            },
+                        }
+                    ]
+                }
+            )
+        )
+    reload_config()
+    result = replace(result, configured_as="ollama")
+    save_discovered_provider(result, "chosen")
+    save_discovered_provider(result, "second")
+    local = tomlkit.loads(local_path.read_text())["providers"][0]
+    assert local.get("tool_format") == ("markdown" if existing_local else None)
+    assert "main-model" not in local["model_tool_formats"]
+
+    main["tool_format"] = "tool"
+    main["model_tool_formats"] = {"main-model": "tool", "new-model": "xml"}
+    isolate_user_config.write_text(tomlkit.dumps({"providers": [main]}))
+    reload_config()
+    provider = get_config().user.providers[0]
+    assert provider.tool_format == ("markdown" if existing_local else "tool")
+    assert provider.model_tool_formats == {
+        "main-model": "tool",
+        "new-model": "xml",
+        "chosen": "tool",
+        "second": "markdown",
+        **({"local-model": "markdown"} if existing_local else {}),
+    }
+    if existing_local:
+        assert provider.api_key == "local-key"
+
+    del main["tool_format"]
+    main["model_tool_formats"] = {}
+    isolate_user_config.write_text(tomlkit.dumps({"providers": [main]}))
+    reload_config()
+    provider = get_config().user.providers[0]
+    assert provider.tool_format == ("markdown" if existing_local else None)
+    assert provider.model_tool_formats == {
+        "chosen": "tool",
+        "second": "markdown",
+        **({"local-model": "markdown"} if existing_local else {}),
+    }
