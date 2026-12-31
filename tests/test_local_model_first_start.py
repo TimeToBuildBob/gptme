@@ -788,9 +788,9 @@ def test_setup_model_listing_agrees_with_resolution(
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("existing_local", [False, True])
+@pytest.mark.parametrize("local_format", [None, "markdown", "tool"])
 def test_setup_does_not_freeze_main_config_formats(
-    ollama_server, isolate_user_config, existing_local
+    ollama_server, isolate_user_config, local_format
 ):
     from gptme.config import get_config, reload_config
 
@@ -803,7 +803,7 @@ def test_setup_does_not_freeze_main_config_formats(
     }
     isolate_user_config.write_text(tomlkit.dumps({"providers": [main]}))
     local_path = isolate_user_config.with_name("config.local.toml")
-    if existing_local:
+    if local_format:
         local_path.write_text(
             tomlkit.dumps(
                 {
@@ -811,7 +811,7 @@ def test_setup_does_not_freeze_main_config_formats(
                         {
                             "name": "ollama",
                             "api_key": "local-key",
-                            "tool_format": "markdown",
+                            "tool_format": local_format,
                             "model_tool_formats": {
                                 "local-model": "markdown",
                                 "chosen": "markdown",
@@ -826,7 +826,7 @@ def test_setup_does_not_freeze_main_config_formats(
     save_discovered_provider(result, "chosen")
     save_discovered_provider(result, "second")
     local = tomlkit.loads(local_path.read_text())["providers"][0]
-    assert local.get("tool_format") == ("markdown" if existing_local else None)
+    assert local.get("tool_format") == local_format
     assert "main-model" not in local["model_tool_formats"]
 
     main["tool_format"] = "tool"
@@ -834,15 +834,15 @@ def test_setup_does_not_freeze_main_config_formats(
     isolate_user_config.write_text(tomlkit.dumps({"providers": [main]}))
     reload_config()
     provider = get_config().user.providers[0]
-    assert provider.tool_format == ("markdown" if existing_local else "tool")
+    assert provider.tool_format == (local_format or "tool")
     assert provider.model_tool_formats == {
         "main-model": "tool",
         "new-model": "xml",
         "chosen": "tool",
         "second": "markdown",
-        **({"local-model": "markdown"} if existing_local else {}),
+        **({"local-model": "markdown"} if local_format else {}),
     }
-    if existing_local:
+    if local_format:
         assert provider.api_key == "local-key"
 
     del main["tool_format"]
@@ -850,9 +850,9 @@ def test_setup_does_not_freeze_main_config_formats(
     isolate_user_config.write_text(tomlkit.dumps({"providers": [main]}))
     reload_config()
     provider = get_config().user.providers[0]
-    assert provider.tool_format == ("markdown" if existing_local else None)
+    assert provider.tool_format == local_format
     assert provider.model_tool_formats == {
         "chosen": "tool",
         "second": "markdown",
-        **({"local-model": "markdown"} if existing_local else {}),
+        **({"local-model": "markdown"} if local_format else {}),
     }
