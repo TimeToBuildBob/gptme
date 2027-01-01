@@ -13,12 +13,17 @@ if TYPE_CHECKING:
 
 
 def _add_provider_to_doc(
-    doc: "TOMLDocument | Container", provider: "ProviderConfig", *, merge: bool = False
+    doc: "TOMLDocument | Container",
+    provider: "ProviderConfig",
+    *,
+    merge: bool = False,
+    with_base_url: bool = True,
 ) -> None:
     """Insert or replace the ``[[providers]]`` entry named ``provider.name``."""
     provider_table = tomlkit.table()
     provider_table.add("name", provider.name)
-    provider_table.add("base_url", provider.base_url)
+    if with_base_url:
+        provider_table.add("base_url", provider.base_url)
     keys = ("api_key", "api_key_env", "default_model", "tool_format")
     for key in (*keys, "model_tool_formats"):
         if value := getattr(provider, key):

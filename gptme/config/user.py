@@ -1684,7 +1684,9 @@ def save_provider_config(
         local: If True, write to config.local.toml instead of config.toml.
                Use for entries with inline api_key (secrets).
         merge: Update only supplied fields in the target file, preserving its
-               other settings and merging per-model formats.
+               other settings and merging per-model formats. With ``local``, the
+               address is not written: it stays in the layer that has the key, so
+               a key changed there is never sent to an old address.
 
     Raises:
         OSError: If the file was decoded by a guessed codec and its original
@@ -1706,7 +1708,9 @@ def save_provider_config(
             )
         else:
             doc = _load_config_doc(write_path)
-        _add_provider_to_doc(doc, provider, merge=merge)
+        _add_provider_to_doc(
+            doc, provider, merge=merge, with_base_url=not (merge and local)
+        )
         _back_up_before_reencoding(write_path)
         _write_config_doc(write_path, doc)
 

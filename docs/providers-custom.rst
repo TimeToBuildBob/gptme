@@ -321,8 +321,8 @@ Field                  Required Description
 
 For the same provider, ``config.local.toml`` overrides individual model entries
 from ``config.toml``; other model entries from the main file remain available.
-Setup updates only the selected model and the default model, leaving explicit
-tool formats and credentials in their original file.
+Setup updates only the selected model and the default model, leaving the address,
+explicit tool formats and credentials in their original file.
 
 **API key resolution order:**
 

@@ -856,3 +856,25 @@ def test_setup_does_not_freeze_main_config_formats(
         "second": "markdown",
         **({"local-model": "markdown"} if local_format else {}),
     }
+
+
+def test_setup_keeps_the_address_and_key_of_the_main_config_together(
+    ollama_server, isolate_user_config
+):
+    """A key changed together with its address must not go to the old address."""
+    from gptme.config import get_config, reload_config
+
+    result = _ollama_with(ollama_server, **{"m": True})
+    main = {"name": "mine", "base_url": result.candidate.base_url, "api_key": "key-a"}
+    isolate_user_config.write_text(tomlkit.dumps({"providers": [main]}))
+    reload_config()
+    save_discovered_provider(replace(result, configured_as="mine"), "m")
+    provider = get_config().user.providers[0]
+    assert (provider.base_url, provider.api_key) == (main["base_url"], "key-a")
+    assert provider.default_model == "m"
+
+    main |= {"base_url": "https://b.example/v1", "api_key": "key-b"}
+    isolate_user_config.write_text(tomlkit.dumps({"providers": [main]}))
+    reload_config()
+    provider = get_config().user.providers[0]
+    assert (provider.base_url, provider.api_key) == (main["base_url"], "key-b")
