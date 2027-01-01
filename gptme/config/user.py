@@ -45,6 +45,7 @@ from .._providers import PROVIDERS
 from ..context.config import parse_context_budget as _parse_context_budget
 from ..util import path_with_tilde, resolve_path
 from ._plugins_migration import note_generated_empty_enabled
+from ._provider_tables import _add_provider_to_doc as _add_provider_to_doc
 from .env_table import drop_overridden_names, sets_env
 from .mcp_flags import InvalidConfigError, _validate_mcp_server_flags
 from .models import (
@@ -1669,7 +1670,11 @@ def set_config_value(
 
 
 def save_provider_config(
-    provider: "ProviderConfig", reload: bool = True, local: bool = False
+    provider: "ProviderConfig",
+    reload: bool = True,
+    local: bool = False,
+    *,
+    merge: bool = False,
 ) -> None:
     """Append a [[providers]] entry to the user config file.
 
@@ -1678,6 +1683,10 @@ def save_provider_config(
         reload: Whether to reload the in-memory config after writing.
         local: If True, write to config.local.toml instead of config.toml.
                Use for entries with inline api_key (secrets).
+        merge: Update only supplied fields in the target file, preserving its
+               other settings and merging per-model formats. With ``local``, the
+               address is not written: it stays in the layer that has the key, so
+               a key changed there is never sent to an old address.
 
     Raises:
         OSError: If the file was decoded by a guessed codec and its original
@@ -1699,7 +1708,9 @@ def save_provider_config(
             )
         else:
             doc = _load_config_doc(write_path)
-        _add_provider_to_doc(doc, provider)
+        _add_provider_to_doc(
+            doc, provider, merge=merge, with_base_url=not (merge and local)
+        )
         _back_up_before_reencoding(write_path)
         _write_config_doc(write_path, doc)
 
@@ -1707,38 +1718,6 @@ def save_provider_config(
         from .core import reload_config
 
         reload_config()
-
-
-def _add_provider_to_doc(
-    doc: "TOMLDocument | Container", provider: "ProviderConfig"
-) -> None:
-    """Insert or replace the ``[[providers]]`` entry named ``provider.name``."""
-    provider_table = tomlkit.table()
-    provider_table.add("name", provider.name)
-    provider_table.add("base_url", provider.base_url)
-    for key in ("api_key", "api_key_env", "default_model", "tool_format"):
-        if value := getattr(provider, key):
-            provider_table.add(key, value)
-
-    if "providers" not in doc:
-        doc.add("providers", tomlkit.aot())
-    elif not isinstance(doc["providers"], AoT):
-        # Defaults use providers = []; valid inline arrays need conversion too.
-        # Appending a regular table to a TOML Array would write invalid TOML.
-        normalized = tomlkit.aot()
-        for entry in doc["providers"]:
-            table = tomlkit.table()
-            table.update(entry)
-            normalized.append(table)
-        doc["providers"] = normalized
-
-    providers = cast("AoT", doc["providers"])
-    for idx, existing_provider in enumerate(providers):
-        if existing_provider.get("name") == provider.name:
-            providers[idx] = provider_table
-            break
-    else:
-        providers.append(provider_table)
 
 
 def mcp_explicitly_disabled() -> bool:
@@ -1967,14 +1946,16 @@ def _merge_config_data(
                     # A malformed same-name override must not poison (and then
                     # drop) an otherwise valid existing provider — e.g. an
                     # unexpected key in user config deleting a runtime entry.
-                    candidate = {**main_by_name[name], **local_provider}
+                    candidate = _merge_config_data(
+                        main_by_name[name], local_provider, _root=False
+                    )
                     if not _provider_entry_constructs(candidate):
                         logger.warning(
                             f"Skipping malformed override for provider {name!r}; "
                             "keeping the existing entry"
                         )
                         continue
-                    main_by_name[name].update(local_provider)
+                    main_by_name[name].update(candidate)
                 else:
                     main_providers.append(local_provider)
         elif (

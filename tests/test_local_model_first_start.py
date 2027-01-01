@@ -103,7 +103,7 @@ def test_setup_local_provider_single_model_persists_without_extra_prompt():
         patch("gptme.config.get_config", return_value=cfg),
         patch(
             "gptme.config.save_provider_config",
-            side_effect=lambda p, local=False: saved_providers.append(p),
+            side_effect=lambda p, local=False, merge=False: saved_providers.append(p),
         ),
         patch(
             "gptme.cli.setup.save_default_model",
@@ -296,19 +296,19 @@ def test_saving_a_local_server_keeps_a_key_only_for_the_same_address(
         ProviderConfig(name="ollama", base_url=base_url, api_key="secret"),
         ProviderConfig(name="ollama-local", base_url="https://b.example/v1"),
     ]
-    cfg = Config(user=UserConfig(providers=others))
+    from gptme.config import get_config, save_provider_config
+
+    for provider in others:
+        save_provider_config(provider)
+    cfg = get_config()
     (result,) = discover_local_providers(
         candidates=[_ollama_result().candidate],
         configured=cfg.user.providers,
         fetch=lambda url, timeout: (200, b'{"data": [{"id": "m"}]}'),
     )
-    with (
-        patch("gptme.config.get_config", return_value=cfg),
-        patch("gptme.config.save_provider_config") as save,
-    ):
-        assert save_discovered_provider(result, "m") == f"{saved_as}/m"
+    assert save_discovered_provider(result, "m") == f"{saved_as}/m"
 
-    saved = save.call_args.args[0]
+    saved = next(p for p in get_config().user.providers if p.name == saved_as)
     assert (saved.name, saved.api_key) == (saved_as, key)
     assert saved.base_url == saved_url
 
@@ -319,6 +319,14 @@ def ollama_server():
     answers: dict[str, tuple[int, bytes]] = {}
 
     class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            assert self.path == "/v1/models"
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(
+                json.dumps({"data": [{"id": m} for m in answers]}).encode()
+            )
+
         def do_POST(self):
             size = int(self.headers["Content-Length"])
             model = json.loads(self.rfile.read(size))["model"]
@@ -362,52 +370,122 @@ def test_saving_an_ollama_model_records_native_tool_calls(
         patch("gptme.config.save_provider_config") as save,
     ):
         save_discovered_provider(result, "m")
-    assert save.call_args.args[0].tool_format == expected
+    saved = save.call_args.args[0]
+    assert saved.model_tool_formats == {"m": expected}
+    assert saved.tool_format is None
 
 
-@pytest.mark.parametrize(
-    ("chosen", "saved"), [("xml", "xml"), ("tool", "markdown"), (None, "markdown")]
-)
-def test_saving_a_local_server_keeps_the_users_xml_format(chosen, saved):
-    candidate = replace(_ollama_result().candidate, name="lmstudio")
-    result = replace(
-        _ollama_result(), candidate=candidate, configured_as="mine", models=("m",)
-    )
-    mine = ProviderConfig(name="mine", base_url=candidate.base_url, tool_format=chosen)
-    with (
-        patch(
-            "gptme.config.get_config",
-            return_value=Config(user=UserConfig(providers=[mine])),
-        ),
-        patch("gptme.config.save_provider_config") as save,
-    ):
-        save_discovered_provider(result, "m")
-    assert save.call_args.args[0].tool_format == saved
-
-
-def test_switching_local_models_overrides_the_main_configs_tool_format(
-    ollama_server, isolate_user_config
-):
-    from gptme.config import get_config
-
+def _ollama_with(ollama_server, **capabilities):
+    """A discovery result for a server that reports tool support per model."""
     port, answers = ollama_server
-    answers["with-tools"] = (200, b'{"capabilities": ["completion", "tools"]}')
-    answers["without-tools"] = (200, b'{"capabilities": ["completion"]}')
-    result = _ollama_result(("with-tools", "without-tools"))
-    result = replace(
+    for model, tools in capabilities.items():
+        caps = ["completion", "tools"] if tools else ["completion"]
+        answers[model] = (200, json.dumps({"capabilities": caps}).encode())
+    result = _ollama_result(tuple(capabilities))
+    return replace(
         result,
         candidate=replace(result.candidate, base_url=f"http://127.0.0.1:{port}/v1"),
     )
 
-    save_discovered_provider(result, "with-tools")
-    assert get_config().user.providers[0].tool_format == "tool"
-    save_discovered_provider(replace(result, configured_as="ollama"), "without-tools")
 
+def test_each_saved_local_model_gets_its_own_tool_format(
+    ollama_server, isolate_user_config
+):
+    """Select a tools model, then one without, then the first again."""
+    from gptme.config import get_config
+
+    result = _ollama_with(ollama_server, **{"with-tools": True, "without-tools": False})
+
+    save_discovered_provider(result, "with-tools")
+    assert get_model("ollama/with-tools").default_tool_format == "tool"
+
+    save_discovered_provider(replace(result, configured_as="ollama"), "without-tools")
     assert isolate_user_config.with_name("config.local.toml").exists()
+    # The second selection must neither take over nor drop the first model's format.
+    assert get_model("ollama/without-tools").default_tool_format == "markdown"
+    assert get_model("ollama/with-tools").default_tool_format == "tool"
     provider = get_config().user.providers[0]
     assert provider.default_model == "without-tools"
-    assert provider.tool_format == "markdown"
+    assert provider.tool_format is None
+
+    save_discovered_provider(replace(result, configured_as="ollama"), "with-tools")
+    assert get_model("ollama/with-tools").default_tool_format == "tool"
     assert get_model("ollama/without-tools").default_tool_format == "markdown"
+    # The default model is picked through the provider name alone as well.
+    assert get_model("ollama").default_tool_format == "tool"
+
+
+def test_a_model_never_saved_does_not_inherit_the_selected_models_format(
+    ollama_server,
+):
+    from gptme.config import get_config
+
+    result = _ollama_with(ollama_server, **{"qwen3.5:4b": True})
+    save_discovered_provider(result, "qwen3.5:4b")
+
+    assert get_config().user.providers[0].model_tool_formats == {"qwen3.5:4b": "tool"}
+    assert get_model("ollama/qwen3.5:4b").default_tool_format == "tool"
+    # Text format is the default for a model nobody has asked Ollama about.
+    assert get_model("ollama/gemma2:2b").default_tool_format is None
+
+
+def test_setup_keeps_an_explicit_provider_wide_format(
+    ollama_server, isolate_user_config
+):
+    from gptme.config import get_config, reload_config
+
+    isolate_user_config.write_text(
+        '[[providers]]\nname = "ollama"\nbase_url = "http://127.0.0.1:11434/v1"\n'
+        'tool_format = "xml"\n'
+    )
+    reload_config()
+    result = _ollama_with(ollama_server, **{"with-tools": True, "without-tools": False})
+    result = replace(result, configured_as="ollama")
+
+    save_discovered_provider(result, "with-tools")
+    save_discovered_provider(result, "without-tools")
+
+    provider = get_config().user.providers[0]
+    assert provider.tool_format == "xml"
+    assert provider.model_tool_formats == {
+        "with-tools": "tool",
+        "without-tools": "markdown",
+    }
+    # The user's own provider-wide choice applies to every model.
+    for model in ("with-tools", "without-tools", "other"):
+        assert get_model(f"ollama/{model}").default_tool_format == "xml"
+
+
+def test_cli_and_environment_override_the_saved_model_format(
+    ollama_server, tmp_path, monkeypatch
+):
+    from gptme.config import setup_config_from_cli
+
+    result = _ollama_with(ollama_server, **{"with-tools": True, "without-tools": False})
+    save_discovered_provider(result, "with-tools")
+    save_discovered_provider(replace(result, configured_as="ollama"), "without-tools")
+    monkeypatch.delenv("GPTME_TOOL_FORMAT", raising=False)
+
+    def format_for(model, cli=None, name="chat"):
+        config = setup_config_from_cli(
+            workspace=tmp_path,
+            logdir=tmp_path / name,
+            model=f"ollama/{model}",
+            tool_format=cli,
+            interactive=False,
+            no_confirm=True,
+        )
+        assert config.chat
+        return config.chat.tool_format
+
+    assert format_for("with-tools", name="a") == "tool"
+    assert format_for("without-tools", name="b") == "markdown"
+    assert format_for("with-tools", name="c") == "tool"
+    assert format_for("with-tools", cli="markdown", name="d") == "markdown"
+    assert format_for("without-tools", cli="tool", name="e") == "tool"
+    monkeypatch.setenv("GPTME_TOOL_FORMAT", "xml")
+    assert format_for("with-tools", name="f") == "xml"
+    assert format_for("with-tools", cli="markdown", name="g") == "markdown"
 
 
 def test_local_setup_uses_the_provider_wide_tool_format_override():
@@ -416,6 +494,7 @@ def test_local_setup_uses_the_provider_wide_tool_format_override():
         base_url="http://127.0.0.1:11434/v1",
         default_model="qwen3.5:4b",
         tool_format="tool",
+        model_tool_formats={"gemma2:2b": "markdown"},
     )
     with patch(
         "gptme.llm.models.resolution._get_custom_provider_config",
@@ -434,6 +513,30 @@ def test_provider_tool_format_is_checked_and_saved():
         doc, ProviderConfig(name="a", base_url="http://b", tool_format="tool")
     )
     assert tomlkit.dumps(doc).count('tool_format = "tool"') == 1
+
+
+def test_model_tool_formats_are_checked_and_saved():
+    entry = ProviderConfig(
+        name="a",
+        base_url="http://b",
+        model_tool_formats={"qwen3.5:4b": "tool", "x/y": "markdown", "bad": "native"},
+    )
+    assert entry.model_tool_formats == {"qwen3.5:4b": "tool", "x/y": "markdown"}
+    assert (
+        ProviderConfig(
+            name="a",
+            base_url="http://b",
+            model_tool_formats="tool",  # type: ignore[arg-type]
+        ).model_tool_formats
+        == {}
+    )
+
+    doc = tomlkit.document()
+    _add_provider_to_doc(doc, entry)
+    loaded = tomlkit.loads(tomlkit.dumps(doc)).unwrap()
+    assert ProviderConfig(**loaded["providers"][0]).model_tool_formats == (
+        entry.model_tool_formats
+    )
 
 
 @pytest.mark.parametrize(
@@ -653,3 +756,125 @@ def test_going_another_way_returns_to_the_connection_menu():
     ):
         assert ask_for_api_key() == ("openai", "")
     assert menu.call_count == 2
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("override", [None, "xml"])
+def test_setup_model_listing_agrees_with_resolution(
+    ollama_server, isolate_user_config, override
+):
+    from gptme.config import reload_config
+    from gptme.llm.llm_openai import get_available_models
+    from gptme.llm.models.types import CustomProvider
+
+    result = _ollama_with(
+        ollama_server, **{"with-tools": True, "without-tools": False, "unseen": False}
+    )
+    save_discovered_provider(result, "with-tools")
+    save_discovered_provider(replace(result, configured_as="ollama"), "without-tools")
+    if override:
+        doc = tomlkit.parse(isolate_user_config.read_text())
+        doc["providers"][0]["tool_format"] = override
+        isolate_user_config.write_text(tomlkit.dumps(doc))
+        reload_config()
+    get_available_models.cache_clear()
+    listed = get_available_models(CustomProvider("ollama"))
+    assert {m.model for m in listed} == {"with-tools", "without-tools", "unseen"}
+    for meta in listed:
+        assert (
+            meta.default_tool_format
+            == get_model(f"ollama/{meta.model}").default_tool_format
+        )
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("local_format", [None, "markdown", "tool"])
+def test_setup_does_not_freeze_main_config_formats(
+    ollama_server, isolate_user_config, local_format
+):
+    from gptme.config import get_config, reload_config
+
+    result = _ollama_with(ollama_server, **{"chosen": True, "second": False})
+    main = {
+        "name": "ollama",
+        "base_url": result.candidate.base_url,
+        "tool_format": "xml",
+        "model_tool_formats": {"main-model": "xml", "chosen": "xml"},
+    }
+    isolate_user_config.write_text(tomlkit.dumps({"providers": [main]}))
+    local_path = isolate_user_config.with_name("config.local.toml")
+    if local_format:
+        local_path.write_text(
+            tomlkit.dumps(
+                {
+                    "providers": [
+                        {
+                            "name": "ollama",
+                            "api_key": "local-key",
+                            "tool_format": local_format,
+                            "model_tool_formats": {
+                                "local-model": "markdown",
+                                "chosen": "markdown",
+                            },
+                        }
+                    ]
+                }
+            )
+        )
+    reload_config()
+    result = replace(result, configured_as="ollama")
+    save_discovered_provider(result, "chosen")
+    save_discovered_provider(result, "second")
+    local = tomlkit.loads(local_path.read_text())["providers"][0]
+    assert local.get("tool_format") == local_format
+    assert "main-model" not in local["model_tool_formats"]
+
+    main["tool_format"] = "tool"
+    main["model_tool_formats"] = {"main-model": "tool", "new-model": "xml"}
+    isolate_user_config.write_text(tomlkit.dumps({"providers": [main]}))
+    reload_config()
+    provider = get_config().user.providers[0]
+    assert provider.tool_format == (local_format or "tool")
+    assert provider.model_tool_formats == {
+        "main-model": "tool",
+        "new-model": "xml",
+        "chosen": "tool",
+        "second": "markdown",
+        **({"local-model": "markdown"} if local_format else {}),
+    }
+    if local_format:
+        assert provider.api_key == "local-key"
+
+    del main["tool_format"]
+    main["model_tool_formats"] = {}
+    isolate_user_config.write_text(tomlkit.dumps({"providers": [main]}))
+    reload_config()
+    provider = get_config().user.providers[0]
+    assert provider.tool_format == local_format
+    assert provider.model_tool_formats == {
+        "chosen": "tool",
+        "second": "markdown",
+        **({"local-model": "markdown"} if local_format else {}),
+    }
+
+
+def test_setup_keeps_the_address_and_key_of_the_main_config_together(
+    ollama_server, isolate_user_config
+):
+    """A key changed together with its address must not go to the old address."""
+    from gptme.config import get_config, reload_config
+
+    result = _ollama_with(ollama_server, **{"m": True})
+    main = {"name": "mine", "base_url": result.candidate.base_url, "api_key": "key-a"}
+    isolate_user_config.write_text(tomlkit.dumps({"providers": [main]}))
+    reload_config()
+    save_discovered_provider(replace(result, configured_as="mine"), "m")
+    provider = get_config().user.providers[0]
+    assert (provider.base_url, provider.api_key) == (main["base_url"], "key-a")
+    assert provider.default_model == "m"
+
+    main |= {"base_url": "https://b.example/v1", "api_key": "key-b"}
+    isolate_user_config.write_text(tomlkit.dumps({"providers": [main]}))
+    reload_config()
+    provider = get_config().user.providers[0]
+    assert (provider.base_url, provider.api_key) == (main["base_url"], "key-b")

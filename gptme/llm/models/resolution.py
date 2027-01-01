@@ -508,7 +508,8 @@ def _resolve_model(model: str) -> ModelMeta:
                 model=model,
                 context=128_000,
                 default_tool_format=cast(
-                    "ToolFormat | None", custom_provider.tool_format
+                    "ToolFormat | None",
+                    custom_provider.tool_format_for(model.split("/", 1)[1]),
                 ),
             )
 

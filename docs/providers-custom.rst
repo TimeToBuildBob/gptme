@@ -302,18 +302,27 @@ Add custom providers to ``~/.config/gptme/config.toml``:
 
 **Configuration fields:**
 
-================== ======== ====================================================
-Field              Required Description
-================== ======== ====================================================
-``name``            Yes      Provider identifier used in model selection
-``base_url``        Yes      Base URL for the OpenAI-compatible API
-``api_key``         No       API key directly in config (not recommended)
-``api_key_env``     No       Environment variable name containing the API key
-``default_model``   No       Default model when only provider name is specified
-``tool_format``     No       Provider-wide tool format: ``tool`` (native),
-                             ``markdown`` or ``xml``. The first-start setup sets
-                             it from the selected local model's capabilities
-================== ======== ====================================================
+====================== ======== ====================================================
+Field                  Required Description
+====================== ======== ====================================================
+``name``               Yes      Provider identifier used in model selection
+``base_url``           Yes      Base URL for the OpenAI-compatible API
+``api_key``            No       API key directly in config (not recommended)
+``api_key_env``        No       Environment variable name containing the API key
+``default_model``      No       Default model when only provider name is specified
+``tool_format``        No       Provider-wide tool format for every model: ``tool``
+                                (native), ``markdown`` or ``xml``. Wins over
+                                ``model_tool_formats``
+``model_tool_formats`` No       Tool format per model, e.g. ``{"qwen3.5:4b" =
+                                "tool"}``. The first-start setup records the
+                                selected local model's capability here and leaves
+                                other models on the default
+====================== ======== ====================================================
+
+For the same provider, ``config.local.toml`` overrides individual model entries
+from ``config.toml``; other model entries from the main file remain available.
+Setup updates only the selected model and the default model, leaving the address,
+explicit tool formats and credentials in their original file.
 
 **API key resolution order:**
 

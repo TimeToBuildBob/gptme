@@ -309,6 +309,9 @@ class MCPServerConfig:
         return self.is_http and urlparse(self.url).path.rstrip("/").endswith("/sse")
 
 
+_TOOL_FORMATS = ("markdown", "xml", "tool")
+
+
 @dataclass
 class ProviderConfig:
     """Configuration for a custom OpenAI-compatible provider."""
@@ -318,7 +321,11 @@ class ProviderConfig:
     api_key: str | None = None
     api_key_env: str | None = None
     default_model: str | None = None
+    # Provider-wide override: applies to every model of the provider.
     tool_format: str | None = None
+    # Per-model formats, e.g. what local-model setup learned about each model it
+    # saved. Used only for models the provider-wide ``tool_format`` doesn't cover.
+    model_tool_formats: dict[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         # Callers already turn TypeError into "skip this provider" (or a
@@ -341,6 +348,34 @@ class ProviderConfig:
                 self.name,
             )
             self.tool_format = None
+        if not isinstance(self.model_tool_formats, dict):
+            logger.warning(
+                "Ignoring model_tool_formats %r for provider %r (expected a table)",
+                self.model_tool_formats,
+                self.name,
+            )
+            self.model_tool_formats = {}
+        valid = {
+            model: fmt
+            for model, fmt in self.model_tool_formats.items()
+            if isinstance(model, str) and fmt in _TOOL_FORMATS
+        }
+        if len(valid) != len(self.model_tool_formats):
+            logger.warning(
+                "Ignoring invalid model_tool_formats entries for provider %r "
+                "(expected model name -> 'markdown', 'xml', or 'tool')",
+                self.name,
+            )
+        self.model_tool_formats = valid
+
+    def tool_format_for(self, model: str) -> str | None:
+        """The tool format configured for ``model``, or ``None`` for the default.
+
+        An explicit provider-wide ``tool_format`` applies to every model. Only
+        without one is the format recorded for that model used, so one model's
+        capability never decides for the others.
+        """
+        return self.tool_format or self.model_tool_formats.get(model)
 
     def get_api_key(self, config: "Config") -> str:
         """Get the API key from direct value or environment variable."""

@@ -4153,8 +4153,12 @@ def _openai_compatible_model_to_modelmeta(
 
     custom_provider = _get_custom_provider_config(provider_name)
     default_tool_format: Any = "tool"  # pre-existing listing default
-    if custom_provider is not None and custom_provider.tool_format:
-        default_tool_format = custom_provider.tool_format
+    if custom_provider is not None and (
+        custom_provider.tool_format or custom_provider.model_tool_formats
+    ):
+        # A provider with per-model discovery uses text for an unsaved model,
+        # just like get_model(), not the legacy native-tools listing default.
+        default_tool_format = custom_provider.tool_format_for(model_id)
     return ModelMeta(
         provider=provider,
         model=model_id,
